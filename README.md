@@ -1,15 +1,43 @@
 # quant4me — A股盘后选股与策略监控框架
 
-基于 **Polars + DuckDB/Parquet + FastAPI + React/ECharts** 构建的轻量、零运维、前瞻性分层 A 股选股研究看板。
+基于 **Polars + DuckDB/Parquet + FastAPI** 构建的轻量、零运维、前瞻性分层 A 股选股研究看板。
+
+## 文档导航索引 (Documentation Index)
+
+方便协作者快速了解系统全貌、上手策略开发与认领后续功能：
+
+| 文档 | 内容说明 |
+| :--- | :--- |
+| [完整架构设计方案 (v1.0 定稿)](docs/ARCHITECTURE.md) | 7 项核心决策基线、六层单向依赖架构图、3 条核心业务数据流、工程目录全景与 DuckDB/Parquet 表结构字典 |
+| [选股策略开发实战指南](docs/STRATEGY_GUIDE.md) | YAML 零代码配置用例 + Python 向量化策略插件完整开发教程（含「涨停锚点+反包」端到端源码示例） |
+| [后续开发方向与扩展指南](docs/ROADMAP.md) | L1~L6 扩展路线：盘中尾盘预估量、Tushare/QMT 接入、多策略组合打分、交易级回测与飞书/企微自动推送 |
 
 ## 快速启动
 
+项目已内置零构建开箱即用的 Web 看板（无需启动任何外部数据库或先编译前端）：
+
 ```bash
-# 一键启动 Web 看板（默认监听 http://localhost:8000）
+# 一键启动 Web 看板（默认启用 IPv4+IPv6 双栈监听 0.0.0.0:8000 与 [::]:8000）
 ./scripts/start.sh
+
+# 如需自定义端口或绑定地址：
+QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 ```
 
-或在命令行直接使用：
+### WSL2 / 远程环境浏览器访问说明
+
+启动后脚本会自动打印所有可用访问地址：
+1. **本机 Windows 浏览器直连**：访问 `http://localhost:8000` 或 `http://127.0.0.1:8000`。
+2. **开启 Clash / TUN 代理软件时**：若 `localhost` / `127.0.0.1` 被代理接管，请直接访问脚本打印的 WSL2 网卡直连地址 `http://<WSL_IP>:8000`（可通过 `hostname -I` 查看），或在代理软件将 `localhost,127.0.0.1,172.*` 加入绕过列表。
+3. **跨设备 SSH 远程连接时**：请在 IDE 底部 **Ports（端口转发）** 面板转发端口 `8000`（或本地执行 `ssh -L 8000:127.0.0.1:8000 ...`），再访问 `http://127.0.0.1:8000`。
+
+### 核心功能模块
+
+- **选股工作台**：支持「可视化调参 / YAML 配置」双模切换、全 A 股过滤池、导出通达信 `.txt` / `CSV`、点击结果弹出带 `[T 基准]` 与 `[T+k]` 标记的 K 线交互图。
+- **历史信号统计**：向量化回溯 `T+1 / T+3 / T+5 / T+10` 胜率与收益分布，点击历史信号可回看当时 K 线。
+- **数据管理中心**：一键加载 3 年演示数据，或按股票代码 / 抽样 / 全市场断点续传渐进补数。
+
+## 命令行工作流
 
 ```bash
 # 1. 初始化内置演示行情（36只典型A股 × 3年日线，含 T+1 放量2倍 / T+2 放量3倍 案例）
@@ -24,6 +52,38 @@
 # 4. 统计历史信号胜率与 T+1/3/5/10 收益分布
 .venv/bin/quant4me evaluate --preset volume_surge
 
-# 5. 启动 Web 服务
-.venv/bin/quant4me serve --port 8000
+# 5. 启动 Web 服务（默认 --host dual 同时监听 IPv4 与 IPv6）
+.venv/bin/quant4me serve --host dual --port 8000
 ```
+
+## 目录结构与测试
+
+```text
+quant4me/
+├── configs/               # 全局配置与 YAML 策略预设 (configs/strategies/*.yaml)
+├── docs/ARCHITECTURE.md   # 分层架构与新增自定义策略指南
+├── scripts/start.sh       # 一键启动脚本
+├── src/quant4me/          # 核心分层包 (core / providers / storage / universe / factors / strategies / evaluator / pipelines / api)
+├── tests/                 # 单元测试与 API 全链路测试
+└── web/                   # 可选独立 React + TypeScript + ECharts 前端工程
+```
+
+运行测试：
+
+```bash
+.venv/bin/pytest -v
+```
+
+更多分层设计与新策略扩展方法，请参考 [架构设计文档](docs/ARCHITECTURE.md)。
+
+## 可选：编译独立 React + ECharts 前端 (`web/`)
+
+`web/` 目录下提供完整的 React + TypeScript + Vite + ECharts 前端工程。若后续需要在本地终端编译替换内置看板，可执行：
+
+```bash
+cd web
+npm install
+npm run build
+```
+
+编译产物写入 `web/dist/` 后，重启 `./scripts/start.sh` 即可自动切换为 React + ECharts 版 SPA。

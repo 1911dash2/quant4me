@@ -1,0 +1,1210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>quant4me — A股盘后选股与策略监控看板</title>
+  <style>
+    :root {
+      --bg: #020617;
+      --panel: #0f172a;
+      --panel2: #0b1222;
+      --border: #1e293b;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #0284c7;
+      --accent-hover: #0ea5e9;
+      --up: #ef4444;
+      --down: #22c55e;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+    }
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      background: rgba(2, 6, 23, 0.92); backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .topbar-inner {
+      max-width: 1440px; margin: 0 auto; padding: 10px 20px;
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand-icon {
+      width: 32px; height: 32px; border-radius: 8px; background: var(--accent);
+      display: flex; align-items: center; justify-content: center; font-weight: 800; color: #fff;
+    }
+    .tabs {
+      display: flex; gap: 4px; background: var(--panel); border: 1px solid var(--border);
+      padding: 4px; border-radius: 10px;
+    }
+    .tab-btn {
+      border: 0; background: transparent; color: var(--muted); padding: 7px 14px;
+      border-radius: 7px; cursor: pointer; font-weight: 600; font-size: 12px;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; }
+    .container { max-width: 1440px; margin: 0 auto; padding: 18px 20px; }
+    .grid-screen { display: grid; grid-template-columns: 320px 1fr; gap: 18px; align-items: start; }
+    @media (max-width: 980px) { .grid-screen { grid-template-columns: 1fr; } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
+    }
+    .label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
+    select, input[type="text"], input[type="number"], input[type="date"], textarea {
+      width: 100%; background: var(--bg); color: var(--text); border: 1px solid #334155;
+      border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none;
+    }
+    select:focus, input:focus, textarea:focus { border-color: var(--accent-hover); }
+    textarea.yaml-box {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #6ee7b7;
+      line-height: 1.5; min-height: 290px; resize: vertical;
+    }
+    .btn {
+      border: 1px solid #334155; background: #1e293b; color: var(--text);
+      padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .btn:hover:not(:disabled) { background: #334155; }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-primary:hover:not(:disabled) { background: var(--accent-hover); }
+    .btn-amber { background: #d97706; border-color: #d97706; color: #fff; }
+    .btn-emerald { background: #059669; border-color: #059669; color: #fff; }
+    .row { display: flex; align-items: center; gap: 8px; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .seg { display: flex; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 3px; }
+    .seg button {
+      flex: 1; border: 0; background: transparent; color: var(--muted); padding: 6px 10px;
+      border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;
+    }
+    .seg button.active { background: var(--accent); color: #fff; }
+    .rule-item {
+      display: flex; align-items: center; gap: 6px; background: var(--bg);
+      border: 1px solid var(--border); border-radius: 8px; padding: 7px 8px; margin-bottom: 7px;
+    }
+    .rule-item input[type="number"] { width: 58px; text-align: center; padding: 4px 6px; }
+    .chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      border: 1px solid var(--border); background: var(--bg); color: #64748b;
+      padding: 4px 9px; border-radius: 6px; cursor: pointer; font-size: 11px;
+    }
+    .chip.on { border-color: rgba(14, 165, 233, 0.6); background: rgba(14, 165, 233, 0.14); color: #7dd3fc; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 16px; }
+    @media (max-width: 900px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: 12px; background: var(--panel); }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 12px; }
+    th {
+      background: var(--panel2); color: var(--muted); padding: 10px 12px;
+      border-bottom: 1px solid var(--border); font-weight: 600; white-space: nowrap;
+    }
+    th.sortable { cursor: pointer; }
+    th.sortable:hover { color: #fff; }
+    td { padding: 10px 12px; border-bottom: 1px solid rgba(30, 41, 59, 0.7); white-space: nowrap; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: rgba(30, 41, 59, 0.55); }
+    .up { color: var(--up); font-weight: 700; }
+    .down { color: var(--down); font-weight: 700; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 5px; font-size: 11px; background: #1e293b; color: #cbd5e1; }
+    .badge-hit { background: rgba(239, 68, 68, 0.16); color: #fca5a5; font-weight: 600; }
+    .badge-st { background: rgba(245, 158, 11, 0.18); color: #fcd34d; margin-left: 5px; font-size: 10px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .cards-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    @media (max-width: 980px) { .cards-3 { grid-template-columns: 1fr; } }
+    .cards-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; margin-bottom: 16px; }
+    @media (max-width: 900px) { .cards-2 { grid-template-columns: 1fr; } }
+    .progress-track { width: 100%; height: 8px; background: #1e293b; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+    .progress-fill { height: 100%; background: var(--accent-hover); transition: width 0.25s; }
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.78);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 1060px; background: var(--panel); border: 1px solid #334155;
+      border-radius: 14px; overflow: hidden; box-shadow: 0 25px 60px rgba(0,0,0,0.6);
+    }
+    .modal-head {
+      padding: 12px 18px; border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
+    }
+    .canvas-wrap { position: relative; padding: 10px 14px 14px; background: var(--panel); }
+    #klineCanvas { width: 100%; height: 500px; display: block; background: #0b1222; border-radius: 8px; }
+    .kline-tip {
+      position: absolute; top: 18px; left: 24px; pointer-events: none;
+      background: rgba(2, 6, 23, 0.9); border: 1px solid #334155; border-radius: 8px;
+      padding: 7px 10px; font-size: 11px; line-height: 1.5; display: none;
+    }
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 80;
+      background: #0f172a; border: 1px solid #0369a1; color: #bae6fd;
+      padding: 10px 16px; border-radius: 9px; font-size: 12px; display: none;
+    }
+    .bar-track { height: 16px; background: #1e293b; border-radius: 4px; overflow: hidden; flex: 1; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon">Q4</div>
+        <div>
+          <div style="font-weight:700;font-size:14px;color:#fff">quant4me</div>
+          <div style="font-size:11px;color:var(--muted)">A股盘后选股与策略监控框架</div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="screener">选股工作台</button>
+        <button class="tab-btn" data-tab="evaluator">历史信号统计</button>
+        <button class="tab-btn" data-tab="data">数据管理中心</button>
+      </div>
+
+      <div style="font-size:12px;color:var(--muted)" id="topMeta">
+        本地库: <b style="color:#fff" id="metaStocks">-</b> 只 · 最新交易日: <b class="mono" style="color:#38bdf8" id="metaDate">-</b>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- TAB 1: SCREENER -->
+    <section id="tab-screener">
+      <div class="grid-screen">
+        <aside class="card" style="display:flex;flex-direction:column;gap:14px;">
+          <div>
+            <label class="label">策略与预设模板</label>
+            <select id="presetSelect"></select>
+            <div class="row" style="margin-top:8px;">
+              <span style="font-size:11px;color:var(--muted);white-space:nowrap;">底层引擎:</span>
+              <select id="strategySelect"></select>
+            </div>
+            <div id="strategyDesc" style="margin-top:6px;font-size:11px;color:var(--muted);line-height:1.5;"></div>
+          </div>
+
+          <div class="seg">
+            <button type="button" id="modeFormBtn" class="active">可视化调参</button>
+            <button type="button" id="modeYamlBtn">YAML 配置</button>
+          </div>
+
+          <div id="formConfigBox" style="display:flex;flex-direction:column;gap:12px;">
+            <div id="dynamicParamsBox"></div>
+
+            <div style="border-top:1px solid var(--border);padding-top:12px;">
+              <div style="font-size:12px;font-weight:600;margin-bottom:8px;">股票池范围 (默认全A仅除停牌)</div>
+              <div class="chip-wrap" id="boardChips"></div>
+              <div class="row" style="margin-top:10px;gap:14px;flex-wrap:wrap;">
+                <label class="row" style="gap:5px;font-size:12px;cursor:pointer;">
+                  <input type="checkbox" id="chkSuspended" checked /> 剔除停牌
+                </label>
+                <label class="row" style="gap:5px;font-size:12px;cursor:pointer;">
+                  <input type="checkbox" id="chkSt" /> 剔除 ST
+                </label>
+              </div>
+              <div class="row" style="margin-top:8px;">
+                <span style="font-size:11px;color:var(--muted);white-space:nowrap;">最少上市天数:</span>
+                <input type="number" id="minListedDays" min="0" value="0" style="width:76px;" />
+                <span style="font-size:11px;color:var(--muted);">(0=含新股)</span>
+              </div>
+            </div>
+          </div>
+
+          <div id="yamlConfigBox" class="hidden">
+            <textarea id="yamlEditor" class="yaml-box" spellcheck="false"></textarea>
+            <div style="margin-top:5px;font-size:11px;color:var(--muted);">
+              支持直接修改 YAML 后点“立即执行选股”试跑，或点“保存”写入 configs/strategies/。
+            </div>
+          </div>
+
+          <div style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+            <div>
+              <label class="label">选股基准收盘日</label>
+              <select id="targetDateSelect"></select>
+            </div>
+            <div class="row">
+              <button type="button" id="btnRunScreen" class="btn btn-primary" style="flex:1;">立即执行选股</button>
+              <button type="button" id="btnSavePreset" class="btn">保存</button>
+            </div>
+          </div>
+        </aside>
+
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div class="card row-between" style="padding:12px 16px;">
+            <div class="row" style="gap:18px;flex-wrap:wrap;">
+              <span>扫描日: <b class="mono" id="resDate">-</b></span>
+              <span>候选标的: <b id="resCandidates">0</b></span>
+              <span>命中数量: <b class="up" id="resHitCount">0</b></span>
+              <span style="color:var(--muted);font-size:11px;" id="resElapsed"></span>
+            </div>
+            <div class="row" style="flex-wrap:wrap;">
+              <input type="text" id="hitSearch" placeholder="筛选代码/名称/规则" style="width:170px;" />
+              <button type="button" class="btn" id="btnExportTdx">通达信(.txt)</button>
+              <button type="button" class="btn" id="btnExportCsv">CSV明细</button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>代码 / 名称</th>
+                  <th>板块</th>
+                  <th class="sortable" data-sort="close">收盘价 ↕</th>
+                  <th class="sortable" data-sort="pct_chg">涨跌幅 ↕</th>
+                  <th>触发分支</th>
+                  <th class="sortable" data-sort="volume_ratio">放量倍数 ↕</th>
+                  <th>基准日 T → 触发日量能(手)</th>
+                  <th style="text-align:right;">看盘</th>
+                </tr>
+              </thead>
+              <tbody id="hitsTableBody">
+                <tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted);">加载中...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: EVALUATOR -->
+    <section id="tab-evaluator" class="hidden">
+      <div class="card row-between" style="margin-bottom:16px;">
+        <div>
+          <div style="font-size:15px;font-weight:700;color:#fff;" id="evalTitle">历史信号统计评估</div>
+          <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+            复用当前选股工作台的策略参数与股票池范围，统计触发后 T+1 / T+3 / T+5 / T+10 收益与胜率。
+          </div>
+        </div>
+        <div class="row" style="flex-wrap:wrap;">
+          <input type="date" id="evalStart" style="width:140px;" />
+          <span style="color:var(--muted);">至</span>
+          <input type="date" id="evalEnd" style="width:140px;" />
+          <button type="button" class="btn btn-primary" id="btnRunEval">运行统计</button>
+        </div>
+      </div>
+
+      <div class="kpi-grid" id="horizonCards"></div>
+
+      <div class="cards-2">
+        <div class="card">
+          <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:10px;">各周期胜率与平均收益对比</div>
+          <div id="horizonChartBox" style="display:flex;flex-direction:column;gap:10px;"></div>
+        </div>
+        <div class="card">
+          <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:10px;" id="evalSummaryTitle">月度信号触发分布</div>
+          <div id="monthlyChartBox" style="display:flex;align-items:flex-end;gap:4px;height:150px;overflow-x:auto;padding-top:16px;"></div>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <div style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:12px;font-weight:600;color:#cbd5e1;">
+          最近历史信号明细（点击任意行可回看当时 K 线与 [T / T+k] 触发标记）
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>触发日期</th>
+              <th>代码 / 名称</th>
+              <th>板块</th>
+              <th>触发分支</th>
+              <th>当日涨幅</th>
+              <th>T+1</th>
+              <th>T+3</th>
+              <th>T+5</th>
+              <th>T+10</th>
+              <th style="text-align:right;">复盘</th>
+            </tr>
+          </thead>
+          <tbody id="evalTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TAB 3: DATA HUB -->
+    <section id="tab-data" class="hidden">
+      <div class="kpi-grid">
+        <div class="card">
+          <div class="label">已同步日线标的</div>
+          <div style="font-size:22px;font-weight:700;color:#fff;" id="dhSynced">0</div>
+        </div>
+        <div class="card">
+          <div class="label">本地总日线记录</div>
+          <div style="font-size:22px;font-weight:700;color:#38bdf8;" id="dhBars">0</div>
+        </div>
+        <div class="card">
+          <div class="label">数据日期跨度</div>
+          <div class="mono" style="font-size:13px;font-weight:600;margin-top:6px;" id="dhRange">-</div>
+        </div>
+        <div class="card">
+          <div class="label">Parquet 仓库体积</div>
+          <div style="font-size:22px;font-weight:700;color:#34d399;" id="dhSize">0 MB</div>
+        </div>
+      </div>
+
+      <div class="card" id="dhBoards" style="margin-bottom:16px;font-size:12px;"></div>
+
+      <div class="card" id="syncProgressCard" style="margin-bottom:16px;">
+        <div class="row-between">
+          <div>
+            <b id="syncMsg">就绪</b>
+            <span class="mono" style="color:var(--muted);margin-left:8px;" id="syncCur"></span>
+          </div>
+          <div class="row">
+            <span class="mono" id="syncCount"></span>
+            <button type="button" class="btn btn-amber hidden" id="btnStopSync">暂停任务</button>
+          </div>
+        </div>
+        <div class="progress-track hidden" id="syncTrack"><div class="progress-fill" id="syncFill"></div></div>
+        <div id="syncErrors" class="hidden" style="margin-top:8px;max-height:90px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px;font-family:monospace;font-size:11px;color:#fcd34d;"></div>
+      </div>
+
+      <div class="cards-3">
+        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+          <div>
+            <div style="font-size:14px;font-weight:700;color:#fff;">1. 初始化内置演示行情</div>
+            <p style="font-size:12px;color:var(--muted);line-height:1.6;">
+              零等待本地生成 36 只覆盖主板、创业板、科创板、北交所、*ST 与次新股的 3 年日线，内置标准「T+1 2倍 / T+2 3倍」及停牌验证用例。
+            </p>
+          </div>
+          <button type="button" class="btn btn-amber" id="btnLoadSeed">一键加载 3 年演示数据</button>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+          <div>
+            <div style="font-size:14px;font-weight:700;color:#fff;">2. 指定代码 / 小批量真实行情</div>
+            <p style="font-size:12px;color:var(--muted);line-height:1.5;">
+              通过多源聚合通道并发拉取真实 A 股近 N 年日线与复权因子（用于真实看盘验证）。
+            </p>
+            <label class="label">指定代码（逗号分隔）</label>
+            <input type="text" id="syncSymbolsInput" value="000001,600519,300750,688981,002594,830799" />
+            <div class="row" style="margin-top:8px;">
+              <span style="font-size:11px;color:var(--muted);">抽样数:</span>
+              <input type="number" id="syncSampleSize" value="30" min="5" max="300" style="width:72px;" />
+              <span style="font-size:11px;color:var(--muted);">年数:</span>
+              <input type="number" id="syncYears" value="3" min="1" max="5" style="width:60px;" />
+            </div>
+          </div>
+          <div class="row">
+            <button type="button" class="btn btn-primary" id="btnSyncSymbols" style="flex:1;">拉取指定代码</button>
+            <button type="button" class="btn" id="btnSyncSample" style="flex:1;">抽样拉取</button>
+          </div>
+        </div>
+
+        <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
+          <div>
+            <div style="font-size:14px;font-weight:700;color:#fff;">3. 全A股渐进式补数 (断点续传)</div>
+            <p style="font-size:12px;color:var(--muted);line-height:1.6;">
+              后台分批同步全市场 5000+ 只股票日线，每批 50 只写入 DuckDB/Parquet 水位线。随时可点“暂停”，下次继续从未完成部分补齐。
+            </p>
+          </div>
+          <button type="button" class="btn btn-emerald" id="btnSyncProgressive">开始 / 继续全市场渐进补数</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- K-LINE MODAL -->
+  <div class="modal-backdrop" id="klineModal">
+    <div class="modal">
+      <div class="modal-head">
+        <div class="row" style="flex-wrap:wrap;gap:10px;">
+          <b style="font-size:16px;color:#fff;" id="kmTitle">-</b>
+          <span class="badge" id="kmBoard"></span>
+          <span class="badge badge-hit" id="kmRule"></span>
+          <span style="font-size:12px;color:var(--muted);" id="kmDates"></span>
+        </div>
+        <div class="row">
+          <div class="seg">
+            <button type="button" id="adjNoneBtn" class="active">不复权</button>
+            <button type="button" id="adjQfqBtn">前复权</button>
+          </div>
+          <button type="button" class="btn" id="kmCloseBtn">关闭</button>
+        </div>
+      </div>
+      <div class="canvas-wrap">
+        <canvas id="klineCanvas" width="1020" height="500"></canvas>
+        <div class="kline-tip" id="klineTip"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    const BOARD_LABELS = {
+      sh_main: "沪市主板", sz_main: "深市主板", chinext: "创业板", star: "科创板", bse: "北交所", other: "其他"
+    };
+    const ALL_BOARDS = ["sh_main", "sz_main", "chinext", "star", "bse"];
+
+    const state = {
+      strategies: [],
+      presets: [],
+      presetName: "volume_surge",
+      strategyId: "volume_surge",
+      params: {},
+      universe: { exclude_suspended: true, exclude_st: false, min_listed_days: 0, boards: [...ALL_BOARDS] },
+      yamlText: "",
+      mode: "form",
+      tradeDates: [],
+      targetDate: "",
+      screenResult: null,
+      sortField: "volume_ratio",
+      sortDesc: true,
+      activeSignal: null,
+      klineAdjust: "none",
+      klineData: null,
+      klineViewCount: 75,
+      syncPoll: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function showToast(msg) {
+      const el = $("toast");
+      el.textContent = msg;
+      el.style.display = "block";
+      clearTimeout(el._t);
+      el._t = setTimeout(() => { el.style.display = "none"; }, 3200);
+    }
+
+    async function apiFetch(url, opts = {}) {
+      const res = await fetch(url, {
+        headers: { "Content-Type": "application/json", ...(opts.headers || {}) },
+        ...opts,
+      });
+      if (!res.ok) {
+        let msg = await res.text();
+        try { msg = JSON.parse(msg).detail || msg; } catch {}
+        throw new Error(msg || `HTTP ${res.status}`);
+      }
+      return res.json();
+    }
+
+    // Tabs
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const target = btn.dataset.tab;
+        ["screener", "evaluator", "data"].forEach((t) => {
+          $(`tab-${t}`).classList.toggle("hidden", t !== target);
+        });
+        if (target === "evaluator") runEvaluate();
+        if (target === "data") refreshDataHub();
+      });
+    });
+
+    function renderBoardChips() {
+      const box = $("boardChips");
+      box.innerHTML = "";
+      ALL_BOARDS.forEach((b) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip" + (state.universe.boards.includes(b) ? " on" : "");
+        chip.textContent = BOARD_LABELS[b];
+        chip.onclick = () => {
+          const idx = state.universe.boards.indexOf(b);
+          if (idx >= 0) state.universe.boards.splice(idx, 1);
+          else state.universe.boards.push(b);
+          renderBoardChips();
+        };
+        box.appendChild(chip);
+      });
+    }
+
+    function renderDynamicParams() {
+      const box = $("dynamicParamsBox");
+      box.innerHTML = "";
+      if (state.strategyId === "volume_surge") {
+        const p = state.params;
+        const rules = Array.isArray(p.rules) ? p.rules : [];
+        box.innerHTML = `
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
+            <div>
+              <label class="label">量能对比口径</label>
+              <select id="vsMetric">
+                <option value="volume" ${p.metric === "volume" ? "selected" : ""}>原始成交手数 (默认)</option>
+                <option value="amount" ${p.metric === "amount" ? "selected" : ""}>成交额 (元)</option>
+                <option value="turnover" ${p.metric === "turnover" ? "selected" : ""}>换手率 (%)</option>
+              </select>
+            </div>
+            <div>
+              <label class="label">多规则逻辑</label>
+              <select id="vsCombine">
+                <option value="or" ${p.combine_mode === "or" ? "selected" : ""}>OR (满足任一)</option>
+                <option value="and" ${p.combine_mode === "and" ? "selected" : ""}>AND (全部满足)</option>
+              </select>
+            </div>
+          </div>
+          <div class="row-between" style="margin-bottom:6px;">
+            <span style="font-size:12px;font-weight:600;">观察窗口倍量规则 (T+k)</span>
+            <button type="button" class="btn" id="btnAddRule" style="padding:3px 8px;font-size:11px;">+ 添加窗口</button>
+          </div>
+          <div id="vsRulesList"></div>
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;margin-top:8px;">
+            <label class="row-between" style="cursor:pointer;font-size:12px;">
+              <span>基准日 T 形态约束 (可选)</span>
+              <input type="checkbox" id="vsAnchorEnabled" ${p.anchor_enabled ? "checked" : ""} />
+            </label>
+            <div id="vsAnchorFields" class="${p.anchor_enabled ? "" : "hidden"}" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px;">
+              <div>
+                <label class="label">T日最大量比(vs5日均量)</label>
+                <input type="number" step="0.1" id="vsAnchorVolMa5" value="${p.anchor_max_vol_to_ma5 ?? ""}" placeholder="如 0.7" />
+              </div>
+              <div>
+                <label class="label">T日最小涨幅(%)</label>
+                <input type="number" step="0.5" id="vsAnchorMinPct" value="${p.anchor_min_pct_chg ?? ""}" placeholder="不限" />
+              </div>
+            </div>
+          </div>
+          <div style="margin-top:10px;">
+            <label class="label">触发日最小涨跌幅 (%) — 可选</label>
+            <input type="number" step="0.5" id="vsTrigMinPct" value="${p.trigger_min_pct_chg ?? ""}" placeholder="留空表示只看放量不限涨跌" />
+          </div>
+        `;
+        $("vsMetric").onchange = (e) => { p.metric = e.target.value; };
+        $("vsCombine").onchange = (e) => { p.combine_mode = e.target.value; };
+        $("vsAnchorEnabled").onchange = (e) => {
+          p.anchor_enabled = e.target.checked;
+          $("vsAnchorFields").classList.toggle("hidden", !e.target.checked);
+        };
+        $("vsAnchorVolMa5").oninput = (e) => { p.anchor_max_vol_to_ma5 = e.target.value === "" ? null : Number(e.target.value); };
+        $("vsAnchorMinPct").oninput = (e) => { p.anchor_min_pct_chg = e.target.value === "" ? null : Number(e.target.value); };
+        $("vsTrigMinPct").oninput = (e) => { p.trigger_min_pct_chg = e.target.value === "" ? null : Number(e.target.value); };
+        $("btnAddRule").onclick = () => {
+          const maxOff = rules.reduce((m, r) => Math.max(m, r.offset || 0), 0);
+          rules.push({ offset: Math.min(20, maxOff + 1), min_ratio: 2.0, max_ratio: null, enabled: true });
+          p.rules = rules;
+          renderDynamicParams();
+        };
+
+        const listBox = $("vsRulesList");
+        rules.forEach((r, idx) => {
+          const item = document.createElement("div");
+          item.className = "rule-item";
+          item.innerHTML = `
+            <input type="checkbox" ${r.enabled ? "checked" : ""} />
+            <span style="color:var(--muted);">T+</span>
+            <input type="number" min="1" max="20" value="${r.offset}" class="r-off" />
+            <span style="color:var(--muted);">放量 ≥</span>
+            <input type="number" step="0.1" min="0.1" value="${r.min_ratio}" class="r-rat" />
+            <span style="color:var(--muted);">倍</span>
+            ${rules.length > 1 ? '<button type="button" class="btn r-del" style="margin-left:auto;padding:2px 7px;color:#f87171;">删</button>' : ""}
+          `;
+          item.querySelector('input[type="checkbox"]').onchange = (e) => { r.enabled = e.target.checked; };
+          item.querySelector(".r-off").oninput = (e) => { r.offset = Number(e.target.value) || 1; };
+          item.querySelector(".r-rat").oninput = (e) => { r.min_ratio = Number(e.target.value) || 1.0; };
+          const del = item.querySelector(".r-del");
+          if (del) del.onclick = () => { p.rules = rules.filter((_, i) => i !== idx); renderDynamicParams(); };
+          listBox.appendChild(item);
+        });
+      } else {
+        const meta = state.strategies.find((s) => s.strategy_id === state.strategyId);
+        const props = (meta && meta.param_schema && meta.param_schema.properties) || {};
+        Object.entries(props).forEach(([k, sch]) => {
+          const wrap = document.createElement("div");
+          wrap.style.marginBottom = "9px";
+          const label = sch.description || k;
+          if (sch.type === "boolean") {
+            wrap.innerHTML = `<label class="row-between" style="font-size:12px;"><span>${label}</span><input type="checkbox" ${state.params[k] ? "checked" : ""} /></label>`;
+            wrap.querySelector("input").onchange = (e) => { state.params[k] = e.target.checked; };
+          } else if (Array.isArray(sch.enum)) {
+            wrap.innerHTML = `<label class="label">${label}</label><select>${sch.enum.map(o => `<option value="${o}" ${state.params[k] === o ? "selected" : ""}>${o}</option>`).join("")}</select>`;
+            wrap.querySelector("select").onchange = (e) => { state.params[k] = e.target.value; };
+          } else {
+            wrap.innerHTML = `<label class="label">${label}</label><input type="number" step="0.05" value="${state.params[k] ?? ""}" />`;
+            wrap.querySelector("input").oninput = (e) => { state.params[k] = e.target.value === "" ? null : Number(e.target.value); };
+          }
+          box.appendChild(wrap);
+        });
+      }
+    }
+
+    function syncUniverseInputs() {
+      $("chkSuspended").checked = state.universe.exclude_suspended;
+      $("chkSt").checked = state.universe.exclude_st;
+      $("minListedDays").value = state.universe.min_listed_days;
+      renderBoardChips();
+    }
+
+    $("chkSuspended").onchange = (e) => { state.universe.exclude_suspended = e.target.checked; };
+    $("chkSt").onchange = (e) => { state.universe.exclude_st = e.target.checked; };
+    $("minListedDays").oninput = (e) => { state.universe.min_listed_days = Number(e.target.value) || 0; };
+
+    $("modeFormBtn").onclick = () => {
+      state.mode = "form";
+      $("modeFormBtn").classList.add("active");
+      $("modeYamlBtn").classList.remove("active");
+      $("formConfigBox").classList.remove("hidden");
+      $("yamlConfigBox").classList.add("hidden");
+    };
+    $("modeYamlBtn").onclick = () => {
+      state.mode = "yaml";
+      $("modeYamlBtn").classList.add("active");
+      $("modeFormBtn").classList.remove("active");
+      $("yamlConfigBox").classList.remove("hidden");
+      $("formConfigBox").classList.add("hidden");
+    };
+
+    function renderHitsTable() {
+      const tbody = $("hitsTableBody");
+      const raw = (state.screenResult && state.screenResult.hits) || [];
+      const q = $("hitSearch").value.trim().toLowerCase();
+      const rows = q
+        ? raw.filter((h) => h.code.toLowerCase().includes(q) || h.name.toLowerCase().includes(q) || h.matched_rule.toLowerCase().includes(q))
+        : [...raw];
+      rows.sort((a, b) => (state.sortDesc ? b[state.sortField] - a[state.sortField] : a[state.sortField] - b[state.sortField]));
+
+      if (!state.tradeDates.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:44px;color:var(--muted);">本地仓库暂无行情数据，请切换到「数据管理中心」一键加载演示数据或同步真实股票。</td></tr>`;
+        return;
+      }
+      if (!rows.length) {
+        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted);">当前条件下暂无命中标的。</td></tr>`;
+        return;
+      }
+      tbody.innerHTML = "";
+      rows.forEach((h) => {
+        const tr = document.createElement("tr");
+        const pctCls = h.pct_chg > 0 ? "up" : h.pct_chg < 0 ? "down" : "";
+        tr.innerHTML = `
+          <td>
+            <div><b>${h.name}</b>${h.is_st ? '<span class="badge badge-st">ST</span>' : ""}</div>
+            <div class="mono" style="font-size:11px;color:var(--muted);">${h.symbol}</div>
+          </td>
+          <td><span class="badge">${BOARD_LABELS[h.board] || h.board}</span></td>
+          <td class="mono">${h.close.toFixed(2)}</td>
+          <td class="mono ${pctCls}">${h.pct_chg > 0 ? "+" : ""}${h.pct_chg.toFixed(2)}%</td>
+          <td><span class="badge badge-hit">${h.matched_rule}</span></td>
+          <td class="mono" style="font-weight:700;color:#fcd34d;">${h.volume_ratio.toFixed(2)}x</td>
+          <td class="mono" style="font-size:11px;">
+            <div>T=${h.anchor_date} (${Math.round(h.anchor_volume).toLocaleString()})</div>
+            <div style="color:var(--muted);">触发=${Math.round(h.trigger_volume).toLocaleString()}</div>
+          </td>
+          <td style="text-align:right;"><button type="button" class="btn" style="padding:4px 9px;color:#38bdf8;">K线</button></td>
+        `;
+        tr.onclick = () => openKlineModal({
+          symbol: h.symbol, name: h.name, anchorDate: h.anchor_date,
+          triggerDate: h.trade_date, offsetDays: h.offset_days,
+          volumeRatio: h.volume_ratio, matchedRule: h.matched_rule,
+        });
+        tbody.appendChild(tr);
+      });
+    }
+
+    $("hitSearch").oninput = renderHitsTable;
+    document.querySelectorAll("th.sortable").forEach((th) => {
+      th.onclick = () => {
+        const f = th.dataset.sort;
+        if (state.sortField === f) state.sortDesc = !state.sortDesc;
+        else { state.sortField = f; state.sortDesc = true; }
+        renderHitsTable();
+      };
+    });
+
+    async function runScreen() {
+      const btn = $("btnRunScreen");
+      btn.disabled = true; btn.textContent = "扫描中...";
+      try {
+        const res = await apiFetch("/api/screen", {
+          method: "POST",
+          body: JSON.stringify({
+            strategy_id: state.strategyId,
+            params: state.params,
+            universe: state.universe,
+            target_date: state.targetDate || null,
+            yaml_override: state.mode === "yaml" ? $("yamlEditor").value : null,
+          }),
+        });
+        state.screenResult = res;
+        $("resDate").textContent = res.target_date || "-";
+        $("resCandidates").textContent = res.total_candidates;
+        $("resHitCount").textContent = res.hit_count;
+        $("resElapsed").textContent = `耗时 ${res.elapsed_ms} ms`;
+        renderHitsTable();
+      } catch (e) {
+        showToast("选股失败: " + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = "立即执行选股";
+      }
+    }
+
+    $("btnRunScreen").onclick = runScreen;
+    $("targetDateSelect").onchange = (e) => { state.targetDate = e.target.value; };
+
+    $("btnSavePreset").onclick = async () => {
+      try {
+        const body = state.mode === "yaml"
+          ? { yaml_text: $("yamlEditor").value }
+          : { strategy_id: state.strategyId, universe: state.universe, params: state.params };
+        const saved = await apiFetch(`/api/presets/${encodeURIComponent(state.presetName)}`, {
+          method: "PUT", body: JSON.stringify(body),
+        });
+        state.presets = state.presets.map((p) => p.preset_name === saved.preset_name ? saved : p);
+        state.params = JSON.parse(JSON.stringify(saved.params));
+        state.universe = JSON.parse(JSON.stringify(saved.universe));
+        state.yamlText = saved.yaml_text;
+        $("yamlEditor").value = saved.yaml_text;
+        renderDynamicParams();
+        syncUniverseInputs();
+        showToast(`已保存预设 ${saved.preset_name}.yaml`);
+      } catch (e) {
+        showToast("保存失败: " + e.message);
+      }
+    };
+
+    async function exportHits(fmt) {
+      const hits = (state.screenResult && state.screenResult.hits) || [];
+      if (!hits.length) return showToast("当前无可导出的命中股票");
+      const res = await fetch(`/api/export/${fmt}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ hits }),
+      });
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = fmt === "csv" ? "quant4me_hits.csv" : "quant4me_tdx.txt";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    $("btnExportTdx").onclick = () => exportHits("tdx");
+    $("btnExportCsv").onclick = () => exportHits("csv");
+
+    // EVALUATOR
+    async function runEvaluate() {
+      const meta = state.strategies.find((s) => s.strategy_id === state.strategyId);
+      $("evalTitle").textContent = `历史信号统计评估 — ${meta ? meta.display_name : state.strategyId}`;
+      try {
+        const res = await apiFetch("/api/evaluate", {
+          method: "POST",
+          body: JSON.stringify({
+            strategy_id: state.strategyId,
+            params: state.params,
+            universe: state.universe,
+            start_date: $("evalStart").value || null,
+            end_date: $("evalEnd").value || null,
+          }),
+        });
+        $("evalSummaryTitle").textContent = `月度信号触发分布（总信号 ${res.total_signals} 次 · ${res.elapsed_ms} ms）`;
+        $("horizonCards").innerHTML = res.horizon_stats.map((h) => `
+          <div class="card">
+            <div class="row-between"><b>持有 ${h.horizon}</b><span style="font-size:11px;color:var(--muted);">样本 ${h.sample_count}</span></div>
+            <div class="row-between" style="margin-top:10px;">
+              <div><div class="label">胜率</div><div style="font-size:20px;font-weight:700;color:#38bdf8;">${h.win_rate.toFixed(1)}%</div></div>
+              <div style="text-align:right;"><div class="label">平均收益</div><div class="${h.avg_return >= 0 ? "up" : "down"}" style="font-size:20px;">${h.avg_return > 0 ? "+" : ""}${h.avg_return.toFixed(2)}%</div></div>
+            </div>
+            <div class="row-between" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--border);font-size:11px;color:var(--muted);">
+              <span>中位数: ${h.median_return.toFixed(2)}%</span>
+              <span>盈/亏: +${h.avg_win.toFixed(1)}% / ${h.avg_loss.toFixed(1)}%</span>
+            </div>
+          </div>
+        `).join("");
+
+        $("horizonChartBox").innerHTML = res.horizon_stats.map((h) => {
+          const w = Math.min(100, Math.max(4, h.win_rate));
+          const col = h.avg_return >= 0 ? "var(--up)" : "var(--down)";
+          return `
+            <div>
+              <div class="row-between" style="font-size:11px;margin-bottom:3px;">
+                <span><b>${h.horizon}</b> 胜率 ${h.win_rate.toFixed(1)}%</span>
+                <span class="${h.avg_return >= 0 ? "up" : "down"}">均收益 ${h.avg_return > 0 ? "+" : ""}${h.avg_return.toFixed(2)}%</span>
+              </div>
+              <div class="bar-track"><div style="width:${w}%;height:100%;background:${col};"></div></div>
+            </div>
+          `;
+        }).join("");
+
+        const maxM = Math.max(1, ...res.monthly_counts.map((m) => m.count));
+        $("monthlyChartBox").innerHTML = res.monthly_counts.map((m) => {
+          const hPct = Math.max(6, Math.round((m.count / maxM) * 115));
+          return `
+            <div title="${m.month}: ${m.count}次" style="display:flex;flex-direction:column;align-items:center;min-width:22px;">
+              <span style="font-size:10px;color:var(--muted);">${m.count}</span>
+              <div style="width:14px;height:${hPct}px;background:#f59e0b;border-radius:3px 3px 0 0;"></div>
+              <span style="font-size:9px;color:#64748b;margin-top:3px;">${m.month.slice(2)}</span>
+            </div>
+          `;
+        }).join("");
+
+        const tbody = $("evalTableBody");
+        tbody.innerHTML = "";
+        const fmtR = (v) => v === null || v === undefined ? '<span style="color:#475569;">-</span>' : `<span class="mono ${v >= 0 ? "up" : "down"}">${v > 0 ? "+" : ""}${v.toFixed(2)}%</span>`;
+        res.recent_signals.forEach((r) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td class="mono">${r.trade_date}</td>
+            <td><b>${r.name}</b> <span class="mono" style="color:var(--muted);">${r.code}</span></td>
+            <td>${BOARD_LABELS[r.board] || r.board}</td>
+            <td><span class="badge badge-hit">${r.matched_rule}</span></td>
+            <td>${fmtR(r.pct_chg)}</td>
+            <td>${fmtR(r.fwd_ret_1)}</td>
+            <td>${fmtR(r.fwd_ret_3)}</td>
+            <td>${fmtR(r.fwd_ret_5)}</td>
+            <td>${fmtR(r.fwd_ret_10)}</td>
+            <td style="text-align:right;"><button type="button" class="btn" style="padding:3px 8px;color:#38bdf8;">K线</button></td>
+          `;
+          tr.onclick = () => openKlineModal({
+            symbol: r.symbol, name: r.name, anchorDate: r.anchor_date,
+            triggerDate: r.trade_date, offsetDays: r.offset_days,
+            volumeRatio: r.volume_ratio, matchedRule: r.matched_rule,
+            centerDate: r.trade_date,
+          });
+          tbody.appendChild(tr);
+        });
+      } catch (e) {
+        showToast("回测统计失败: " + e.message);
+      }
+    }
+    $("btnRunEval").onclick = runEvaluate;
+
+    // DATA HUB
+    async function refreshSummaryAndDates() {
+      try {
+        const [sum, td] = await Promise.all([apiFetch("/api/storage/summary"), apiFetch("/api/trade-dates")]);
+        $("metaStocks").textContent = sum.synced_stocks;
+        $("metaDate").textContent = sum.max_date || "-";
+        $("dhSynced").innerHTML = `${sum.synced_stocks} <span style="font-size:12px;color:var(--muted);font-weight:400;">/ ${sum.total_meta_stocks} 清单</span>`;
+        $("dhBars").textContent = sum.total_bars.toLocaleString();
+        $("dhRange").textContent = `${sum.min_date || "-"} ~ ${sum.max_date || "-"}`;
+        $("dhSize").textContent = `${sum.bars_file_mb} MB`;
+
+        const entries = Object.entries(sum.board_counts || {});
+        $("dhBoards").innerHTML = entries.length
+          ? `<span style="font-weight:600;margin-right:8px;">板块分布：</span>` + entries.map(([k, v]) => `<span class="badge" style="margin-right:6px;">${BOARD_LABELS[k] || k}: <b>${v}</b></span>`).join("")
+          : `<span style="color:var(--muted);">暂无股票清单元数据</span>`;
+
+        state.tradeDates = td.dates || [];
+        const sel = $("targetDateSelect");
+        sel.innerHTML = state.tradeDates.length
+          ? state.tradeDates.map((d) => `<option value="${d}">${d}</option>`).join("")
+          : `<option value="">暂无交易日</option>`;
+        if (!state.targetDate || !state.tradeDates.includes(state.targetDate)) {
+          state.targetDate = td.latest || "";
+        }
+        sel.value = state.targetDate;
+      } catch {}
+    }
+
+    function renderSyncStatus(st) {
+      $("syncMsg").textContent = st.message || "就绪";
+      $("syncCur").textContent = st.current_symbol ? `(${st.current_symbol})` : "";
+      const pct = st.total > 0 ? Math.min(100, Math.round((st.completed / st.total) * 100)) : 0;
+      $("syncCount").textContent = st.total > 0 ? `${st.completed} / ${st.total} (${pct}%)` : "";
+      $("syncTrack").classList.toggle("hidden", st.total <= 0);
+      $("syncFill").style.width = `${pct}%`;
+      $("btnStopSync").classList.toggle("hidden", !st.running);
+      const errBox = $("syncErrors");
+      if (st.errors && st.errors.length) {
+        errBox.classList.remove("hidden");
+        errBox.innerHTML = st.errors.slice(0, 10).map((e) => `<div>${e}</div>`).join("");
+      } else {
+        errBox.classList.add("hidden");
+      }
+      if (st.running && !state.syncPoll) {
+        state.syncPoll = setInterval(async () => {
+          const cur = await apiFetch("/api/sync/status");
+          renderSyncStatus(cur);
+          if (!cur.running) {
+            clearInterval(state.syncPoll);
+            state.syncPoll = null;
+            await refreshSummaryAndDates();
+          }
+        }, 1100);
+      }
+    }
+
+    async function refreshDataHub() {
+      await refreshSummaryAndDates();
+      const st = await apiFetch("/api/sync/status");
+      renderSyncStatus(st);
+    }
+
+    $("btnLoadSeed").onclick = async () => {
+      const y = Number($("syncYears").value) || 3;
+      const st = await apiFetch(`/api/sync/seed?years=${y}`, { method: "POST" });
+      renderSyncStatus(st);
+      await refreshSummaryAndDates();
+      await runScreen();
+      showToast("演示数据已加载完成");
+    };
+
+    async function startSync(mode) {
+      try {
+        const syms = $("syncSymbolsInput").value.split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
+        const st = await apiFetch("/api/sync/start", {
+          method: "POST",
+          body: JSON.stringify({
+            mode,
+            symbols: mode === "symbols" ? syms : [],
+            sample_size: Number($("syncSampleSize").value) || 30,
+            years: Number($("syncYears").value) || 3,
+          }),
+        });
+        renderSyncStatus(st);
+      } catch (e) {
+        showToast("启动同步失败: " + e.message);
+      }
+    }
+
+    $("btnSyncSymbols").onclick = () => startSync("symbols");
+    $("btnSyncSample").onclick = () => startSync("sample");
+    $("btnSyncProgressive").onclick = () => startSync("progressive");
+    $("btnStopSync").onclick = async () => {
+      const st = await apiFetch("/api/sync/stop", { method: "POST" });
+      renderSyncStatus(st);
+    };
+
+    // CANVAS K-LINE MODAL
+    async function openKlineModal(sig) {
+      state.activeSignal = sig;
+      state.klineViewCount = 75;
+      $("klineModal").classList.add("open");
+      $("kmTitle").textContent = `${sig.name || sig.symbol} (${sig.symbol})`;
+      $("kmRule").textContent = sig.matchedRule;
+      $("kmDates").innerHTML = `基准日 T: <b style="color:#f59e0b">${sig.anchorDate}</b> → 触发日: <b style="color:#ef4444">${sig.triggerDate}</b>`;
+      await loadAndDrawKline();
+    }
+
+    async function loadAndDrawKline() {
+      if (!state.activeSignal) return;
+      const sig = state.activeSignal;
+      const q = new URLSearchParams({ adjust: state.klineAdjust, limit: "140" });
+      if (sig.centerDate) q.set("center_date", sig.centerDate);
+      const data = await apiFetch(`/api/stocks/${encodeURIComponent(sig.symbol)}/kline?${q.toString()}`);
+      state.klineData = data;
+      $("kmBoard").textContent = data.stock.board_label || data.stock.board;
+      drawKlineCanvas();
+    }
+
+    function drawKlineCanvas(hoverIdx = null) {
+      const canvas = $("klineCanvas");
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(600, rect.width || 1000);
+      const H = 500;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const allBars = (state.klineData && state.klineData.bars) || [];
+      const bars = allBars.slice(-Math.min(allBars.length, state.klineViewCount));
+      if (!bars.length) return;
+
+      const padL = 56, padR = 16, padT = 32, priceH = 290, gapY = 30, volH = 110;
+      const chartW = W - padL - padR;
+      const step = chartW / bars.length;
+      const bodyW = Math.max(2, Math.min(12, step * 0.65));
+
+      let minP = Infinity, maxP = -Infinity, maxV = 1;
+      bars.forEach((b) => {
+        minP = Math.min(minP, b.low, b.ma5 ?? b.low, b.ma10 ?? b.low, b.ma20 ?? b.low);
+        maxP = Math.max(maxP, b.high, b.ma5 ?? b.high, b.ma10 ?? b.high, b.ma20 ?? b.high);
+        maxV = Math.max(maxV, b.volume);
+      });
+      const pSpan = Math.max(0.01, maxP - minP);
+      minP -= pSpan * 0.08;
+      maxP += pSpan * 0.12;
+      const yPrice = (p) => padT + ((maxP - p) / (maxP - minP)) * priceH;
+      const volTop = padT + priceH + gapY;
+      const yVol = (v) => volTop + volH - (v / (maxV * 1.15)) * volH;
+
+      // Grid lines & price axis
+      ctx.strokeStyle = "#1e293b";
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px monospace";
+      for (let i = 0; i <= 4; i++) {
+        const y = padT + (priceH / 4) * i;
+        const pVal = maxP - ((maxP - minP) / 4) * i;
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillText(pVal.toFixed(2), 6, y + 4);
+      }
+      // Vol grid
+      ctx.beginPath(); ctx.moveTo(padL, volTop); ctx.lineTo(W - padR, volTop); ctx.stroke();
+      ctx.fillText(`${(maxV / 10000).toFixed(1)}万手`, 4, volTop + 12);
+
+      // Candles & Vol bars
+      bars.forEach((b, i) => {
+        const cx = padL + i * step + step / 2;
+        const isUp = b.close >= b.open;
+        const col = isUp ? "#ef4444" : "#22c55e";
+        ctx.strokeStyle = col;
+        ctx.fillStyle = col;
+
+        // Wick
+        ctx.beginPath();
+        ctx.moveTo(cx, yPrice(b.high));
+        ctx.lineTo(cx, yPrice(b.low));
+        ctx.stroke();
+
+        // Body
+        const yO = yPrice(b.open);
+        const yC = yPrice(b.close);
+        const top = Math.min(yO, yC);
+        const h = Math.max(1.5, Math.abs(yC - yO));
+        ctx.fillRect(cx - bodyW / 2, top, bodyW, h);
+
+        // Volume bar
+        const vy = yVol(b.volume);
+        ctx.fillRect(cx - bodyW / 2, vy, bodyW, Math.max(1, volTop + volH - vy));
+
+        // X dates
+        if (i % Math.max(1, Math.floor(bars.length / 6)) === 0 || i === bars.length - 1) {
+          ctx.fillStyle = "#64748b";
+          ctx.fillText(b.trade_date.slice(2), Math.min(W - 65, cx - 20), volTop + volH + 18);
+        }
+      });
+
+      // MAs
+      const drawMa = (key, color) => {
+        ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.beginPath();
+        let started = false;
+        bars.forEach((b, i) => {
+          const v = b[key];
+          if (v == null) return;
+          const x = padL + i * step + step / 2;
+          const y = yPrice(v);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke(); ctx.lineWidth = 1;
+      };
+      drawMa("ma5", "#facc15");
+      drawMa("ma10", "#38bdf8");
+      drawMa("ma20", "#c084fc");
+
+      // Anchor [T] & Trigger [T+k] pins
+      const sig = state.activeSignal;
+      const drawPin = (dateStr, text, bgColor, textColor) => {
+        const idx = bars.findIndex((b) => b.trade_date === dateStr);
+        if (idx < 0) return;
+        const b = bars[idx];
+        const cx = padL + idx * step + step / 2;
+        const py = Math.max(18, yPrice(b.high) - 24);
+        ctx.font = "bold 11px sans-serif";
+        const tw = ctx.measureText(text).width + 12;
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(cx - tw / 2, py - 10, tw, 18);
+        ctx.fillStyle = textColor;
+        ctx.fillText(text, cx - tw / 2 + 6, py + 3);
+        ctx.strokeStyle = bgColor;
+        ctx.beginPath(); ctx.moveTo(cx, py + 8); ctx.lineTo(cx, yPrice(b.high) - 2); ctx.stroke();
+
+        // Also marker above volume bar
+        const vy = Math.max(volTop + 14, yVol(b.volume) - 16);
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(cx - tw / 2, vy - 10, tw, 16);
+        ctx.fillStyle = textColor;
+        ctx.fillText(text, cx - tw / 2 + 6, vy + 2);
+      };
+      drawPin(sig.anchorDate, "T 基准", "#f59e0b", "#0f172a");
+      drawPin(sig.triggerDate, `T+${sig.offsetDays} ${sig.volumeRatio.toFixed(1)}x`, "#ef4444", "#ffffff");
+
+      // Legend
+      ctx.font = "11px sans-serif";
+      [["MA5", "#facc15"], ["MA10", "#38bdf8"], ["MA20", "#c084fc"]].forEach(([lbl, col], i) => {
+        ctx.fillStyle = col;
+        ctx.fillText(lbl, padL + i * 52, 16);
+      });
+
+      // Crosshair
+      if (hoverIdx !== null && bars[hoverIdx]) {
+        const b = bars[hoverIdx];
+        const cx = padL + hoverIdx * step + step / 2;
+        ctx.strokeStyle = "rgba(148,163,184,0.45)";
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, volTop + volH); ctx.stroke();
+        ctx.setLineDash([]);
+        const tip = $("klineTip");
+        tip.style.display = "block";
+        const cls = b.pct_chg >= 0 ? "up" : "down";
+        tip.innerHTML = `
+          <div><b>${b.trade_date}</b></div>
+          <div>开 ${b.open.toFixed(2)} 高 ${b.high.toFixed(2)} 低 ${b.low.toFixed(2)} 收 ${b.close.toFixed(2)}</div>
+          <div>涨幅 <span class="${cls}">${b.pct_chg > 0 ? "+" : ""}${b.pct_chg.toFixed(2)}%</span> · 量 ${(b.volume / 10000).toFixed(2)}万手 · 额 ${(b.amount / 1e8).toFixed(2)}亿</div>
+        `;
+      } else {
+        $("klineTip").style.display = "none";
+      }
+    }
+
+    $("klineCanvas").onmousemove = (e) => {
+      const allBars = (state.klineData && state.klineData.bars) || [];
+      const bars = allBars.slice(-Math.min(allBars.length, state.klineViewCount));
+      if (!bars.length) return;
+      const rect = e.target.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const padL = 56, padR = 16;
+      const step = (rect.width - padL - padR) / bars.length;
+      const idx = Math.floor((x - padL) / step);
+      if (idx >= 0 && idx < bars.length) drawKlineCanvas(idx);
+      else drawKlineCanvas(null);
+    };
+    $("klineCanvas").onmouseleave = () => drawKlineCanvas(null);
+    $("klineCanvas").onwheel = (e) => {
+      e.preventDefault();
+      state.klineViewCount = Math.max(25, Math.min(140, state.klineViewCount + (e.deltaY > 0 ? 10 : -10)));
+      drawKlineCanvas(null);
+    };
+
+    $("adjNoneBtn").onclick = async () => {
+      state.klineAdjust = "none";
+      $("adjNoneBtn").classList.add("active");
+      $("adjQfqBtn").classList.remove("active");
+      await loadAndDrawKline();
+    };
+    $("adjQfqBtn").onclick = async () => {
+      state.klineAdjust = "qfq";
+      $("adjQfqBtn").classList.add("active");
+      $("adjNoneBtn").classList.remove("active");
+      await loadAndDrawKline();
+    };
+    $("kmCloseBtn").onclick = () => $("klineModal").classList.remove("open");
+    $("klineModal").onclick = (e) => { if (e.target === $("klineModal")) $("klineModal").classList.remove("open"); };
+
+    function applyPreset(name) {
+      const p = state.presets.find((x) => x.preset_name === name);
+      if (!p) return;
+      state.presetName = p.preset_name;
+      state.strategyId = p.strategy_id;
+      state.params = JSON.parse(JSON.stringify(p.params));
+      state.universe = JSON.parse(JSON.stringify(p.universe));
+      state.yamlText = p.yaml_text;
+      $("strategySelect").value = p.strategy_id;
+      $("yamlEditor").value = p.yaml_text;
+      const meta = state.strategies.find((s) => s.strategy_id === p.strategy_id);
+      $("strategyDesc").textContent = meta ? meta.description : "";
+      renderDynamicParams();
+      syncUniverseInputs();
+    }
+
+    async function bootstrap() {
+      const [stData] = await Promise.all([apiFetch("/api/strategies"), refreshSummaryAndDates()]);
+      state.strategies = stData.strategies;
+      state.presets = stData.presets;
+      $("presetSelect").innerHTML = stData.presets.map((p) => `<option value="${p.preset_name}">${p.name}</option>`).join("");
+      $("strategySelect").innerHTML = stData.strategies.map((s) => `<option value="${s.strategy_id}">${s.display_name}</option>`).join("");
+      $("presetSelect").onchange = (e) => applyPreset(e.target.value);
+      $("strategySelect").onchange = (e) => {
+        state.strategyId = e.target.value;
+        const meta = state.strategies.find((s) => s.strategy_id === state.strategyId);
+        if (meta) {
+          state.params = JSON.parse(JSON.stringify(meta.default_params));
+          $("strategyDesc").textContent = meta.description;
+        }
+        renderDynamicParams();
+      };
+      if (stData.presets.length) applyPreset(stData.presets[0].preset_name);
+      if (state.targetDate) await runScreen();
+      else renderHitsTable();
+    }
+    bootstrap();
+  </script>
+</body>
+</html>

@@ -1,14 +1,30 @@
 from __future__ import annotations
 
+import importlib
+import pkgutil
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+import quant4me.strategies as _strategies_pkg
 from quant4me.core.models import UniverseConfig
 from quant4me.strategies.base import BaseStrategy
 
 _REGISTRY: dict[str, type[BaseStrategy]] = {}
+_DISCOVERED = False
+
+
+def _discover_strategies() -> None:
+    global _DISCOVERED
+    if _DISCOVERED:
+        return
+    for module_info in pkgutil.iter_modules(_strategies_pkg.__path__):
+        name = module_info.name
+        if name.startswith("_") or name in {"base", "registry"}:
+            continue
+        importlib.import_module(f"quant4me.strategies.{name}")
+    _DISCOVERED = True
 
 
 def register_strategy(cls: type[BaseStrategy]) -> type[BaseStrategy]:
@@ -17,19 +33,14 @@ def register_strategy(cls: type[BaseStrategy]) -> type[BaseStrategy]:
 
 
 def get_strategy_cls(strategy_id: str) -> type[BaseStrategy]:
-    # Ensure built-ins are imported
-    import quant4me.strategies.shrink_surge  # noqa: F401
-    import quant4me.strategies.volume_surge  # noqa: F401
-
+    _discover_strategies()
     if strategy_id not in _REGISTRY:
         raise KeyError(f"Unknown strategy: {strategy_id}")
     return _REGISTRY[strategy_id]
 
 
 def list_strategies() -> list[dict[str, Any]]:
-    import quant4me.strategies.shrink_surge  # noqa: F401
-    import quant4me.strategies.volume_surge  # noqa: F401
-
+    _discover_strategies()
     result = []
     for sid, cls in _REGISTRY.items():
         result.append(

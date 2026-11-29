@@ -219,8 +219,11 @@ def create_app(project_root: Path | None = None) -> FastAPI:
         )
 
     dist_dir = root / "web" / "dist"
+    static_fallback = Path(__file__).resolve().parent / "static"
     if dist_dir.exists() and (dist_dir / "index.html").exists():
         app.mount("/", StaticFiles(directory=str(dist_dir), html=True), name="spa")
+    elif static_fallback.exists() and (static_fallback / "index.html").exists():
+        app.mount("/", StaticFiles(directory=str(static_fallback), html=True), name="spa")
 
     return app
 

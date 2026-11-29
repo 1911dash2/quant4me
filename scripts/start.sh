@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-HOST="${QUANT4ME_HOST:-0.0.0.0}"
+HOST="${QUANT4ME_HOST:-dual}"
 PORT="${QUANT4ME_PORT:-8000}"
 
 if [ ! -x ".venv/bin/quant4me" ]; then
@@ -12,5 +12,13 @@ if [ ! -x ".venv/bin/quant4me" ]; then
   exit 1
 fi
 
-echo "Starting quant4me Web Dashboard at http://localhost:${PORT}"
+WSL_IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+
+echo "Starting quant4me Web Dashboard (dual-stack ${HOST}:${PORT}):"
+echo "  - http://localhost:${PORT}"
+echo "  - http://127.0.0.1:${PORT}"
+if [ -n "$WSL_IP" ]; then
+  echo "  - http://${WSL_IP}:${PORT}"
+fi
+
 exec .venv/bin/quant4me serve --host "$HOST" --port "$PORT"

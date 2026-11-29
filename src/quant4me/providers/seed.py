@@ -158,10 +158,10 @@ class SeedDataProvider(DataProvider):
                         vol_mult = 0.72
                         daily_ret = -0.011
                     elif idx == n - 2:
-                        vol_mult = 1.05
-                        daily_ret = 0.009
+                        vol_mult = 1.48
+                        daily_ret = 0.012
                     elif idx == n - 1:
-                        vol_mult = 2.65 + (seed_int % 4) * 0.18  # >= 3.2x vs T-2 (0.72)
+                        vol_mult = 2.65 + (seed_int % 4) * 0.18  # <2x vs T-1, >=3.6x vs T-2
                         daily_ret = 0.062 + (seed_int % 3) * 0.011
                 elif norm in shrink_surge_symbols:
                     if idx == n - 3:

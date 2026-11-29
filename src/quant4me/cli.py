@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import socket
 from pathlib import Path
 
 import uvicorn
@@ -53,7 +54,7 @@ def main() -> None:
     p_eval.add_argument("--end-date", type=str, default=None)
 
     p_serve = sub.add_parser("serve", help="启动 Web 看板服务")
-    p_serve.add_argument("--host", type=str, default="0.0.0.0")
+    p_serve.add_argument("--host", type=str, default="dual")
     p_serve.add_argument("--port", type=int, default=8000)
 
     args = parser.parse_args()
@@ -126,7 +127,33 @@ def main() -> None:
         return
 
     if args.command == "serve":
-        uvicorn.run("quant4me.api.app:app", host=args.host, port=args.port, reload=False)
+        _serve_dual_stack(args.host, args.port)
+
+
+def _serve_dual_stack(host: str, port: int) -> None:
+    if host not in ("dual", "::", "0.0.0.0", ""):
+        uvicorn.run("quant4me.api.app:app", host=host, port=port, reload=False)
+        return
+
+    sockets: list[socket.socket] = []
+    s4 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    s4.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    s4.bind(("0.0.0.0", port))
+    s4.setblocking(False)
+    sockets.append(s4)
+
+    try:
+        s6 = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
+        s6.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s6.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+        s6.bind(("::", port))
+        s6.setblocking(False)
+        sockets.append(s6)
+    except OSError:
+        pass
+
+    config = uvicorn.Config("quant4me.api.app:app", host="0.0.0.0", port=port, reload=False)
+    uvicorn.Server(config).run(sockets=sockets)
 
 
 if __name__ == "__main__":
