@@ -66,6 +66,20 @@ class DataSyncService:
         )
         return self.get_status()
 
+    def _purge_seed_before_live_sync(self) -> None:
+        self.repo.clean_invalid_and_seed_data(purge_seed=True, purge_truncated_max_bars=0)
+
+    async def _ensure_live_stock_list(self) -> pl.DataFrame:
+        stocks_df = self.repo.load_stocks()
+        needs_refresh = stocks_df.height < 500
+        if not needs_refresh and "list_date" in stocks_df.columns:
+            needs_refresh = stocks_df.filter(pl.col("list_date").is_not_null()).height == 0
+        if needs_refresh:
+            live_stocks = await self.provider.fetch_stock_list()
+            self.repo.upsert_stocks(live_stocks)
+            stocks_df = self.repo.load_stocks()
+        return stocks_df
+
     async def sync_symbols(self, symbols: list[str], years: int = 3) -> SyncStatus:
         norm_symbols = []
         for s in symbols:
@@ -76,6 +90,7 @@ class DataSyncService:
         if not norm_symbols:
             raise ValueError("请至少提供 1 个股票代码")
 
+        self._purge_seed_before_live_sync()
         end_date = dt.date.today()
         start_date = end_date - dt.timedelta(days=365 * years + 15)
 
@@ -88,7 +103,6 @@ class DataSyncService:
             errors=[],
         )
 
-        # Try enriching stock metadata from Tencent quotes
         try:
             meta_df = await self.provider.fetch_quotes_meta(norm_symbols)
             if not meta_df.is_empty():
@@ -100,6 +114,7 @@ class DataSyncService:
         return self.get_status()
 
     async def sync_sample(self, sample_size: int = 30, years: int = 3) -> SyncStatus:
+        self._purge_seed_before_live_sync()
         end_date = dt.date.today()
         start_date = end_date - dt.timedelta(days=365 * years + 15)
         self.status = SyncStatus(
@@ -110,11 +125,7 @@ class DataSyncService:
             message="正在获取A股全市场股票清单...",
             errors=[],
         )
-        stocks_df = self.repo.load_stocks()
-        if stocks_df.height < 100:
-            live_stocks = await self.provider.fetch_stock_list()
-            self.repo.upsert_stocks(live_stocks)
-            stocks_df = self.repo.load_stocks()
+        stocks_df = await self._ensure_live_stock_list()
 
         synced = self.repo.get_synced_symbols()
         all_syms = stocks_df["symbol"].to_list()
@@ -164,6 +175,7 @@ class DataSyncService:
         return self.get_status()
 
     async def _run_progressive_sync(self, years: int = 3) -> None:
+        self._purge_seed_before_live_sync()
         end_date = dt.date.today()
         start_date = end_date - dt.timedelta(days=365 * years + 15)
         self.status = SyncStatus(
@@ -174,11 +186,7 @@ class DataSyncService:
             message="正在检查全市场股票清单与本地同步水位线...",
             errors=[],
         )
-        stocks_df = self.repo.load_stocks()
-        if stocks_df.height < 500:
-            live_stocks = await self.provider.fetch_stock_list()
-            self.repo.upsert_stocks(live_stocks)
-            stocks_df = self.repo.load_stocks()
+        stocks_df = await self._ensure_live_stock_list()
 
         all_syms = stocks_df["symbol"].to_list()
         state_map = self.repo.get_sync_state_map()
@@ -186,7 +194,9 @@ class DataSyncService:
         pending = [
             s
             for s in all_syms
-            if s not in state_map or (state_map[s]["max_date"] or "") < stale_cutoff
+            if s not in state_map
+            or (state_map[s]["max_date"] or "") < stale_cutoff
+            or int(state_map[s]["bar_count"] or 0) <= 5
         ]
         if not pending:
             self.status = SyncStatus(
@@ -235,21 +245,21 @@ class DataSyncService:
 
             results = await asyncio.gather(*(_fetch_one(s) for s in chunk))
             frames: list[pl.DataFrame] = []
-            last_src = "composite"
+            source_by_symbol: dict[str, str] = {}
             for sym, df, src in results:
                 completed_count += 1
                 self.status.completed = completed_count
                 self.status.current_symbol = sym
                 if df is not None and not df.is_empty():
                     frames.append(df)
-                    last_src = src
+                    source_by_symbol[sym] = src
                 elif src.startswith("error:"):
                     if len(self.status.errors) < 30:
                         self.status.errors.append(f"{sym}: {src[6:]}")
 
             if frames:
                 merged = pl.concat(frames, how="vertical")
-                self.repo.upsert_daily_bars(merged, source=last_src)
+                self.repo.upsert_daily_bars(merged, source=source_by_symbol)
 
             self.status.message = f"同步中：已完成 {completed_count}/{total} 只标的..."
 

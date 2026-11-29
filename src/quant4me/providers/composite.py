@@ -7,17 +7,19 @@ import polars as pl
 from quant4me.providers.baostock_provider import BaoStockProvider
 from quant4me.providers.base import DataProvider
 from quant4me.providers.eastmoney import EastmoneyProvider
+from quant4me.providers.sina import SinaProvider
 from quant4me.providers.tencent import TencentProvider
 
 
 class CompositeProvider(DataProvider):
-    """Multi-source fallback chain across Eastmoney, Tencent, and BaoStock."""
+    """Multi-source fallback chain prioritizing Eastmoney -> Sina -> Tencent -> BaoStock."""
 
     name = "composite"
 
     def __init__(self) -> None:
-        self.tencent = TencentProvider()
         self.eastmoney = EastmoneyProvider()
+        self.sina = SinaProvider()
+        self.tencent = TencentProvider()
         self.baostock = BaoStockProvider()
 
     async def fetch_stock_list(self) -> pl.DataFrame:
@@ -50,11 +52,23 @@ class CompositeProvider(DataProvider):
         end_date: dt.date,
     ) -> tuple[pl.DataFrame, str]:
         errors: list[str] = []
-        for provider in (self.tencent, self.eastmoney, self.baostock):
+        long_range = (end_date - start_date).days > 60
+        best_fallback: tuple[pl.DataFrame, str] | None = None
+
+        for provider in (self.eastmoney, self.sina, self.tencent):
             try:
                 df = await provider.fetch_daily_bars(symbol, start_date, end_date)
-                if not df.is_empty():
-                    return df, provider.name
+                if df.is_empty():
+                    continue
+                if long_range and df.height <= 5:
+                    if best_fallback is None or df.height > best_fallback[0].height:
+                        best_fallback = (df, provider.name)
+                    continue
+                return df, provider.name
             except Exception as exc:
                 errors.append(f"{provider.name}: {exc}")
-        raise RuntimeError(f"Failed fetching {symbol}: {'; '.join(errors)}")
+
+        if best_fallback is not None:
+            return best_fallback
+
+        raise RuntimeError(f"Failed fetching {symbol}: {'; '.join(errors) or 'no bars in range'}")

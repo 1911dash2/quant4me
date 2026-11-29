@@ -160,6 +160,17 @@ export interface KlineResponse {
   bars: KlineBar[];
 }
 
+export interface StorageQuality {
+  total_stocks: number;
+  total_bars: number;
+  seed_stocks: number;
+  truncated_count: number;
+  ohlc_anomalies: number;
+  pct_chg_anomalies: number;
+  source_breakdown: Record<string, number>;
+  is_clean: boolean;
+}
+
 export const BOARD_LABELS: Record<string, string> = {
   sh_main: "沪市主板",
   sz_main: "深市主板",

@@ -4,7 +4,6 @@ import datetime as dt
 import re
 from typing import Any
 
-import httpx
 import polars as pl
 
 from quant4me.core.models import (
@@ -14,6 +13,8 @@ from quant4me.core.models import (
     to_tencent_code,
 )
 from quant4me.providers.base import DataProvider
+from quant4me.providers.http_client import create_ipv4_client
+from quant4me.providers.validator import validate_bars_df
 
 _HEADERS = {
     "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
@@ -22,16 +23,14 @@ _HEADERS = {
 
 
 class TencentProvider(DataProvider):
-    """High-speed HTTP provider using Tencent Finance K-line and quote endpoints."""
+    """HTTP provider using Tencent Finance K-line and quote endpoints."""
 
     name = "tencent"
 
-    def __init__(self, timeout: float = 15.0) -> None:
+    def __init__(self, timeout: float = 8.0) -> None:
         self.timeout = timeout
 
     async def fetch_stock_list(self) -> pl.DataFrame:
-        # Tencent does not offer a single paginated full-market list endpoint;
-        # stock list comes from Eastmoney / BaoStock, while Tencent enriches names & bars.
         return pl.DataFrame()
 
     async def fetch_quotes_meta(self, symbols: list[str]) -> pl.DataFrame:
@@ -39,7 +38,7 @@ class TencentProvider(DataProvider):
             return pl.DataFrame()
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         rows: list[dict[str, Any]] = []
-        async with httpx.AsyncClient(headers=_HEADERS, timeout=self.timeout) as client:
+        async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
             for i in range(0, len(symbols), 60):
                 batch = symbols[i : i + 60]
                 q_param = ",".join(to_tencent_code(s) for s in batch)
@@ -76,17 +75,19 @@ class TencentProvider(DataProvider):
     ) -> pl.DataFrame:
         norm = normalize_symbol(symbol)
         tx_code = to_tencent_code(norm)
-        s_str = start_date.isoformat()
+        # Fetch slightly earlier so the first bar on/after start_date has an accurate prev_close
+        query_start = start_date - dt.timedelta(days=14)
+        s_str = query_start.isoformat()
         e_str = end_date.isoformat()
 
-        async with httpx.AsyncClient(headers=_HEADERS, timeout=self.timeout) as client:
+        async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
             raw_url = (
                 f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-                f"?param={tx_code},day,{s_str},{e_str},900,"
+                f"?param={tx_code},day,{s_str},{e_str},950,"
             )
             qfq_url = (
                 f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
-                f"?param={tx_code},day,{s_str},{e_str},900,qfq"
+                f"?param={tx_code},day,{s_str},{e_str},950,qfq"
             )
             raw_resp = await client.get(raw_url)
             raw_resp.raise_for_status()
@@ -120,7 +121,6 @@ class TencentProvider(DataProvider):
             h = float(item[3])
             l = float(item[4])
             vol = float(item[5])  # Tencent daily volume is in lots (手)
-            # Item[8] is sometimes amount (万元 or 元 depending on endpoint version); fallback safely
             amount = 0.0
             if len(item) >= 9 and isinstance(item[8], (int, float, str)):
                 try:
@@ -132,6 +132,11 @@ class TencentProvider(DataProvider):
 
             pre_c = prev_close if prev_close is not None else o
             pct_chg = round((c / pre_c - 1.0) * 100.0, 2) if pre_c > 0 else 0.0
+            prev_close = c
+
+            if td < start_date or td > end_date:
+                continue
+
             qfq_c = qfq_map.get(d_str)
             adj_factor = round(qfq_c / c, 6) if (qfq_c and c > 0) else 1.0
             parsed.append(
@@ -151,6 +156,5 @@ class TencentProvider(DataProvider):
                     "is_suspended": vol <= 0,
                 }
             )
-            prev_close = c
 
-        return pl.DataFrame(parsed) if parsed else pl.DataFrame()
+        return validate_bars_df(pl.DataFrame(parsed)) if parsed else pl.DataFrame()

@@ -347,6 +347,11 @@
 
       <div class="card" id="dhBoards" style="margin-bottom:16px;font-size:12px;"></div>
 
+      <div class="card row-between" id="dhQualityCard" style="margin-bottom:16px;font-size:12px;">
+        <div id="dhQualityText" style="line-height:1.6;">正在检查数据质量...</div>
+        <button type="button" class="btn btn-amber" id="btnCleanData">清理演示/残缺数据</button>
+      </div>
+
       <div class="card" id="syncProgressCard" style="margin-bottom:16px;">
         <div class="row-between">
           <div>
@@ -380,7 +385,7 @@
               通过多源聚合通道并发拉取真实 A 股近 N 年日线与复权因子（用于真实看盘验证）。
             </p>
             <label class="label">指定代码（逗号分隔）</label>
-            <input type="text" id="syncSymbolsInput" value="000001,600519,300750,688981,002594,830799" />
+            <input type="text" id="syncSymbolsInput" value="000001,600519,300750,688981,002594,920799" />
             <div class="row" style="margin-top:8px;">
               <span style="font-size:11px;color:var(--muted);">抽样数:</span>
               <input type="number" id="syncSampleSize" value="30" min="5" max="300" style="width:72px;" />
@@ -921,9 +926,24 @@
 
     async function refreshDataHub() {
       await refreshSummaryAndDates();
-      const st = await apiFetch("/api/sync/status");
+      const [st, q] = await Promise.all([apiFetch("/api/sync/status"), apiFetch("/api/storage/quality")]);
       renderSyncStatus(st);
+      const qBadge = q.is_clean
+        ? '<span class="badge" style="background:rgba(34,197,94,0.18);color:#4ade80;">数据纯净</span>'
+        : '<span class="badge" style="background:rgba(245,158,11,0.2);color:#fcd34d;">发现待清理项</span>';
+      const srcTxt = Object.entries(q.source_breakdown || {}).map(([k, v]) => `${k}:${v}`).join(" / ") || "-";
+      $("dhQualityText").innerHTML = `${qBadge} <span style="margin-left:8px;">演示数据: <b>${q.seed_stocks}</b> 只 · 残缺截断(≤5条): <b>${q.truncated_count}</b> 只 · OHLC异常: <b>${q.ohlc_anomalies}</b> · 涨跌幅偏差: <b>${q.pct_chg_anomalies}</b> · 来源[${srcTxt}]</span>`;
     }
+
+    $("btnCleanData").onclick = async () => {
+      try {
+        const res = await apiFetch("/api/storage/clean", { method: "POST" });
+        await refreshDataHub();
+        showToast(`清理完成：演示 ${res.cleaned.removed_seed_symbols} 只，残缺 ${res.cleaned.removed_truncated_symbols} 只`);
+      } catch (e) {
+        showToast("清理失败: " + e.message);
+      }
+    };
 
     $("btnLoadSeed").onclick = async () => {
       const y = Number($("syncYears").value) || 3;

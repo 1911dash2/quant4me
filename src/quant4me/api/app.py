@@ -20,6 +20,7 @@ from quant4me.evaluator.signal_evaluator import SignalEvaluator
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
 from quant4me.pipelines.sync_service import DataSyncService
+from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import (
     list_strategies,
@@ -96,6 +97,17 @@ def create_app(project_root: Path | None = None) -> FastAPI:
     @app.get("/api/storage/summary")
     async def storage_summary() -> dict[str, Any]:
         return repo.get_storage_summary()
+
+    @app.get("/api/storage/quality")
+    async def storage_quality() -> dict[str, Any]:
+        return audit_repository_quality(repo)
+
+    @app.post("/api/storage/clean")
+    async def storage_clean() -> dict[str, Any]:
+        cleaned = repo.clean_invalid_and_seed_data(
+            purge_seed=True, purge_truncated_max_bars=5
+        )
+        return {"cleaned": cleaned, "quality": audit_repository_quality(repo)}
 
     @app.get("/api/trade-dates")
     async def trade_dates(limit: int = Query(default=120, ge=1, le=1000)) -> dict[str, Any]:

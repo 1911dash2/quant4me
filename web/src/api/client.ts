@@ -3,6 +3,7 @@ import type {
   KlineResponse,
   ScreenResponse,
   SignalHit,
+  StorageQuality,
   StorageSummary,
   StrategyMeta,
   StrategyPreset,
@@ -31,6 +32,11 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   getStorageSummary: () => request<StorageSummary>("/api/storage/summary"),
+  getStorageQuality: () => request<StorageQuality>("/api/storage/quality"),
+  cleanStorage: () =>
+    request<{ cleaned: Record<string, number>; quality: StorageQuality }>("/api/storage/clean", {
+      method: "POST",
+    }),
   getTradeDates: () => request<{ dates: string[]; latest: string | null }>("/api/trade-dates"),
   getStrategies: () =>
     request<{ strategies: StrategyMeta[]; presets: StrategyPreset[] }>("/api/strategies"),

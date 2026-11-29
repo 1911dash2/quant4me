@@ -129,7 +129,7 @@ class BaoStockProvider(DataProvider):
     name = "baostock"
 
     async def fetch_stock_list(self) -> pl.DataFrame:
-        return await asyncio.to_thread(_fetch_stock_list_sync)
+        return await asyncio.wait_for(asyncio.to_thread(_fetch_stock_list_sync), timeout=10.0)
 
     async def fetch_daily_bars(
         self,
@@ -137,4 +137,7 @@ class BaoStockProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
-        return await asyncio.to_thread(_fetch_daily_bars_sync, symbol, start_date, end_date)
+        return await asyncio.wait_for(
+            asyncio.to_thread(_fetch_daily_bars_sync, symbol, start_date, end_date),
+            timeout=10.0,
+        )

@@ -143,7 +143,11 @@ class MarketRepository:
                 return pl.DataFrame(schema=STOCKS_SCHEMA)
             return pl.read_parquet(self.stocks_path)
 
-    def upsert_daily_bars(self, df: pl.DataFrame, source: str = "unknown") -> int:
+    def upsert_daily_bars(
+        self,
+        df: pl.DataFrame,
+        source: str | dict[str, str] = "unknown",
+    ) -> int:
         if df.is_empty():
             return 0
         incoming = self._cast_bars_df(df)
@@ -176,7 +180,9 @@ class MarketRepository:
                     row["min_date"],
                     row["max_date"],
                     int(row["bar_count"]),
-                    source,
+                    source.get(row["symbol"], "unknown")
+                    if isinstance(source, dict)
+                    else source,
                     now_iso,
                 )
                 for row in stats.iter_rows(named=True)
@@ -191,6 +197,67 @@ class MarketRepository:
                     rows,
                 )
             return incoming.height
+
+    def clean_invalid_and_seed_data(
+        self,
+        purge_seed: bool = True,
+        purge_truncated_max_bars: int = 5,
+    ) -> dict[str, int]:
+        """Remove synthetic seed stocks and truncated/incomplete symbols from Parquet & DuckDB."""
+        with self._lock:
+            state_map = self.get_sync_state_map()
+            stocks_df = self.load_stocks()
+            recent_ipo_cutoff = (dt.date.today() - dt.timedelta(days=20)).isoformat()
+            list_date_map: dict[str, str | None] = {}
+            if not stocks_df.is_empty():
+                for r in stocks_df.select(["symbol", "list_date"]).iter_rows(named=True):
+                    list_date_map[r["symbol"]] = r["list_date"]
+
+            seed_remove: set[str] = set()
+            truncated_remove: set[str] = set()
+
+            for sym, info in state_map.items():
+                src = str(info.get("source") or "")
+                bc = int(info.get("bar_count") or 0)
+                if purge_seed and (src == "seed" or sym.startswith("999") or sym == "830799.BJ"):
+                    seed_remove.add(sym)
+                elif purge_truncated_max_bars > 0 and bc <= purge_truncated_max_bars:
+                    ld = list_date_map.get(sym)
+                    if not ld or ld < recent_ipo_cutoff:
+                        truncated_remove.add(sym)
+
+            if purge_seed and not stocks_df.is_empty():
+                for sym in stocks_df["symbol"].to_list():
+                    if sym.startswith("999") or sym == "830799.BJ":
+                        seed_remove.add(sym)
+
+            to_remove_bars = seed_remove | truncated_remove
+            removed_bars = 0
+
+            if to_remove_bars and self.bars_path.exists():
+                existing_bars = pl.read_parquet(self.bars_path)
+                before_h = existing_bars.height
+                kept_bars = existing_bars.filter(~pl.col("symbol").is_in(list(to_remove_bars)))
+                removed_bars = before_h - kept_bars.height
+                self._atomic_write_parquet(kept_bars, self.bars_path)
+
+            if seed_remove and not stocks_df.is_empty():
+                kept_stocks = stocks_df.filter(~pl.col("symbol").is_in(list(seed_remove)))
+                self._atomic_write_parquet(kept_stocks, self.stocks_path)
+
+            if to_remove_bars:
+                with duckdb.connect(str(self.duckdb_path)) as con:
+                    placeholders = ",".join("?" for _ in to_remove_bars)
+                    con.execute(
+                        f"DELETE FROM sync_state WHERE symbol IN ({placeholders})",
+                        list(to_remove_bars),
+                    )
+
+            return {
+                "removed_seed_symbols": len(seed_remove),
+                "removed_truncated_symbols": len(truncated_remove),
+                "removed_bars": int(removed_bars),
+            }
 
     def load_bars(
         self,

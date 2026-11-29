@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
-import { Database, Sparkles, DownloadCloud, PauseCircle, RefreshCw } from "lucide-react";
+import { Database, Sparkles, DownloadCloud, PauseCircle, RefreshCw, ShieldCheck } from "lucide-react";
 import { api } from "../api/client";
-import { BOARD_LABELS, type StorageSummary, type SyncStatus } from "../types";
+import { BOARD_LABELS, type StorageQuality, type StorageSummary, type SyncStatus } from "../types";
 
 interface Props {
   summary: StorageSummary | null;
@@ -10,11 +10,17 @@ interface Props {
 
 export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
   const [status, setStatus] = useState<SyncStatus | null>(null);
-  const [symbolsInput, setSymbolsInput] = useState("000001,600519,300750,688981,002594,830799");
+  const [quality, setQuality] = useState<StorageQuality | null>(null);
+  const [symbolsInput, setSymbolsInput] = useState("000001,600519,300750,688981,002594,920799");
   const [sampleSize, setSampleSize] = useState(30);
   const [years, setYears] = useState(3);
   const [busySeed, setBusySeed] = useState(false);
+  const [busyClean, setBusyClean] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const fetchQuality = () => {
+    api.getStorageQuality().then(setQuality).catch(() => {});
+  };
 
   const fetchStatus = async () => {
     try {
@@ -22,6 +28,7 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
       setStatus(st);
       if (!st.running) {
         onDataUpdated();
+        fetchQuality();
       }
     } catch {
       // ignore transient poll error
@@ -30,6 +37,7 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
 
   useEffect(() => {
     api.getSyncStatus().then(setStatus).catch(() => {});
+    fetchQuality();
   }, []);
 
   useEffect(() => {
@@ -128,6 +136,38 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
               {BOARD_LABELS[k] || k}: <b>{v}</b>
             </span>
           ))}
+        </div>
+      )}
+
+      {/* Data Quality Audit Card */}
+      {quality && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <ShieldCheck className={`h-4 w-4 ${quality.is_clean ? "text-emerald-400" : "text-amber-400"}`} />
+            <span className={`rounded px-2 py-0.5 font-semibold ${quality.is_clean ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>
+              {quality.is_clean ? "数据纯净" : "存在待清理项"}
+            </span>
+            <span className="text-slate-300">
+              演示: <b>{quality.seed_stocks}</b> 只 · 残缺(≤5条): <b>{quality.truncated_count}</b> 只 · OHLC异常: <b>{quality.ohlc_anomalies}</b> · 涨跌幅偏差: <b>{quality.pct_chg_anomalies}</b>
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={busyClean || status?.running}
+            onClick={async () => {
+              setBusyClean(true);
+              try {
+                const res = await api.cleanStorage();
+                setQuality(res.quality);
+                onDataUpdated();
+              } finally {
+                setBusyClean(false);
+              }
+            }}
+            className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+          >
+            {busyClean ? "清理中..." : "清理演示/残缺数据"}
+          </button>
         </div>
       )}
 

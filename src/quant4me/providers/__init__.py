@@ -3,7 +3,9 @@ from quant4me.providers.base import DataProvider
 from quant4me.providers.composite import CompositeProvider
 from quant4me.providers.eastmoney import EastmoneyProvider
 from quant4me.providers.seed import SeedDataProvider
+from quant4me.providers.sina import SinaProvider
 from quant4me.providers.tencent import TencentProvider
+from quant4me.providers.validator import audit_repository_quality, validate_bars_df
 
 __all__ = [
     "BaoStockProvider",
@@ -11,5 +13,8 @@ __all__ = [
     "DataProvider",
     "EastmoneyProvider",
     "SeedDataProvider",
+    "SinaProvider",
     "TencentProvider",
+    "audit_repository_quality",
+    "validate_bars_df",
 ]

@@ -18,6 +18,7 @@ from quant4me.evaluator.signal_evaluator import SignalEvaluator
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
 from quant4me.pipelines.sync_service import DataSyncService
+from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import load_preset
 
@@ -52,6 +53,9 @@ def main() -> None:
     p_eval.add_argument("--preset", type=str, default="volume_surge")
     p_eval.add_argument("--start-date", type=str, default=None)
     p_eval.add_argument("--end-date", type=str, default=None)
+
+    p_check = sub.add_parser("check-data", help="审计本地行情数据质量并可选清理演示/残缺数据")
+    p_check.add_argument("--clean", action="store_true", help="清理模拟演示(seed)与截断残缺股票")
 
     p_serve = sub.add_parser("serve", help="启动 Web 看板服务")
     p_serve.add_argument("--host", type=str, default="dual")
@@ -124,6 +128,22 @@ def main() -> None:
                 f"  {st.horizon}: 样本={st.sample_count} 胜率={st.win_rate}% "
                 f"均收益={st.avg_return:+.2f}% 中位数={st.median_return:+.2f}%"
             )
+        return
+
+    if args.command == "check-data":
+        if args.clean:
+            cleaned = repo.clean_invalid_and_seed_data(
+                purge_seed=True, purge_truncated_max_bars=5
+            )
+            print(f"已清理数据: {cleaned}")
+        report = audit_repository_quality(repo)
+        print(
+            f"数据质量审计: clean={report['is_clean']} | 总标的={report['total_stocks']} "
+            f"| 总K线={report['total_bars']} | 模拟演示={report['seed_stocks']} "
+            f"| 残缺截断={report['truncated_count']} | OHLC异常={report['ohlc_anomalies']} "
+            f"| 涨跌幅偏差={report['pct_chg_anomalies']}"
+        )
+        print(f"来源分布: {report['source_breakdown']}")
         return
 
     if args.command == "serve":

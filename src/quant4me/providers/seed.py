@@ -7,47 +7,46 @@ import random
 
 import polars as pl
 
-from quant4me.core.models import infer_board, infer_is_st, normalize_symbol
 from quant4me.providers.base import DataProvider
 
-# Showcase universe covering sh_main, sz_main, chinext, star, bse, *ST, and newly listed stocks
-_SEED_STOCKS: list[tuple[str, str, str | None]] = [
-    ("600519", "贵州茅台", "2001-08-27"),
-    ("601318", "中国平安", "2007-03-01"),
-    ("600036", "招商银行", "2002-04-09"),
-    ("601138", "工业富联", "2018-06-08"),
-    ("603259", "药明康德", "2018-05-08"),
-    ("600900", "长江电力", "2003-11-18"),
-    ("601899", "紫金矿业", "2008-04-25"),
-    ("600276", "恒瑞医药", "2000-10-18"),
-    ("601012", "隆基绿能", "2012-04-11"),
-    ("603501", "韦尔股份", "2017-05-04"),
-    ("000001", "平安银行", "1991-04-03"),
-    ("002594", "比亚迪", "2011-06-30"),
-    ("000858", "五粮液", "1998-04-27"),
-    ("002415", "海康威视", "2010-05-28"),
-    ("000333", "美的集团", "2013-09-18"),
-    ("002230", "科大讯飞", "2008-05-12"),
-    ("002475", "立讯精密", "2010-09-15"),
-    ("000651", "格力电器", "1996-11-18"),
-    ("300750", "宁德时代", "2018-06-11"),
-    ("300059", "东方财富", "2010-03-19"),
-    ("300124", "汇川技术", "2010-09-28"),
-    ("300308", "中际旭创", "2012-04-10"),
-    ("300418", "昆仑万维", "2015-01-21"),
-    ("301269", "华大九天", "2022-07-29"),
-    ("688981", "中芯国际", "2020-07-16"),
-    ("688111", "金山办公", "2019-11-18"),
-    ("688041", "海光信息", "2022-08-12"),
-    ("688256", "寒武纪", "2020-07-20"),
-    ("688012", "中微公司", "2019-07-22"),
-    ("830799", "艾融软件", "2020-07-27"),
-    ("835185", "贝特瑞", "2021-11-15"),
-    ("920002", "万达轴承", "2024-05-30"),
-    ("600122", "*ST宏图", "1998-04-20"),
-    ("002005", "ST德豪", "2004-06-25"),
-    ("301588", "N新锐科技", None),  # Will be set to recent IPO (15 days ago)
-    ("603999", "读者停牌", "2015-12-10"),  # Suspended on latest date
+# Synthetic 999xxx test-only symbols so demo data can never impersonate real A-share stocks
+_SEED_STOCKS: list[tuple[str, str, str | None, str, bool]] = [
+    ("999001.SH", "[演示]沪主龙头A", "2001-08-27", "sh_main", False),
+    ("999002.SH", "[演示]沪主金融B", "2007-03-01", "sh_main", False),
+    ("999003.SH", "[演示]沪主银行C", "2002-04-09", "sh_main", False),
+    ("999004.SH", "[演示]沪主算力D", "2018-06-08", "sh_main", False),
+    ("999005.SH", "[演示]沪主医药E", "2018-05-08", "sh_main", False),
+    ("999006.SH", "[演示]沪主水电F", "2003-11-18", "sh_main", False),
+    ("999007.SH", "[演示]沪主资源G", "2008-04-25", "sh_main", False),
+    ("999008.SH", "[演示]沪主创新H", "2000-10-18", "sh_main", False),
+    ("999009.SH", "[演示]沪主光伏I", "2012-04-11", "sh_main", False),
+    ("999010.SH", "[演示]沪主芯片J", "2017-05-04", "sh_main", False),
+    ("999101.SZ", "[演示]深主银行A", "1991-04-03", "sz_main", False),
+    ("999102.SZ", "[演示]深主电车B", "2011-06-30", "sz_main", False),
+    ("999103.SZ", "[演示]深主消费C", "1998-04-27", "sz_main", False),
+    ("999104.SZ", "[演示]深主安防D", "2010-05-28", "sz_main", False),
+    ("999105.SZ", "[演示]深主家电E", "2013-09-18", "sz_main", False),
+    ("999106.SZ", "[演示]深主AI-F", "2008-05-12", "sz_main", False),
+    ("999107.SZ", "[演示]深主果链G", "2010-09-15", "sz_main", False),
+    ("999108.SZ", "[演示]深主制造H", "1996-11-18", "sz_main", False),
+    ("999201.SZ", "[演示]创业电池A", "2018-06-11", "chinext", False),
+    ("999202.SZ", "[演示]创业券商B", "2010-03-19", "chinext", False),
+    ("999203.SZ", "[演示]创业工控C", "2010-09-28", "chinext", False),
+    ("999204.SZ", "[演示]创业光模D", "2012-04-10", "chinext", False),
+    ("999205.SZ", "[演示]创业游戏E", "2015-01-21", "chinext", False),
+    ("999206.SZ", "[演示]创业软件F", "2022-07-29", "chinext", False),
+    ("999301.SH", "[演示]科创晶圆A", "2020-07-16", "star", False),
+    ("999302.SH", "[演示]科创办公B", "2019-11-18", "star", False),
+    ("999303.SH", "[演示]科创芯片C", "2022-08-12", "star", False),
+    ("999304.SH", "[演示]科创算力D", "2020-07-20", "star", False),
+    ("999305.SH", "[演示]科创设备E", "2019-07-22", "star", False),
+    ("999401.BJ", "[演示]北交数字A", "2020-07-27", "bse", False),
+    ("999402.BJ", "[演示]北交材料B", "2021-11-15", "bse", False),
+    ("999403.BJ", "[演示]北交精工C", "2024-05-30", "bse", False),
+    ("999501.SH", "[演示]*ST风险A", "1998-04-20", "sh_main", True),
+    ("999502.SZ", "[演示]ST风险B", "2004-06-25", "sz_main", True),
+    ("999601.SZ", "[演示]N新股样例", None, "chinext", False),
+    ("999999.SH", "[演示]停牌样例", "2015-12-10", "sh_main", False),
 ]
 
 
@@ -55,7 +54,6 @@ def _generate_trading_days(start_date: dt.date, end_date: dt.date) -> list[dt.da
     days: list[dt.date] = []
     cur = start_date
     while cur <= end_date:
-        # Weekdays excluding simple fixed holiday days (Jan 1, May 1-3, Oct 1-5)
         if cur.weekday() < 5:
             is_holiday = (
                 (cur.month == 1 and cur.day == 1)
@@ -69,13 +67,12 @@ def _generate_trading_days(start_date: dt.date, end_date: dt.date) -> list[dt.da
 
 
 class SeedDataProvider(DataProvider):
-    """Deterministic local A-share market simulator for 0-wait testing & showcase."""
+    """Deterministic local A-share market simulator using isolated 999xxx test symbols."""
 
     name = "seed"
 
     def __init__(self, reference_end_date: dt.date | None = None) -> None:
         today = reference_end_date or dt.date.today()
-        # Snap to latest weekday
         while today.weekday() >= 5:
             today -= dt.timedelta(days=1)
         self.end_date = today
@@ -84,16 +81,15 @@ class SeedDataProvider(DataProvider):
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         rows = []
         recent_ipo = (self.end_date - dt.timedelta(days=15)).isoformat()
-        for code, name, list_date in _SEED_STOCKS:
-            symbol = normalize_symbol(code)
+        for symbol, name, list_date, board, is_st in _SEED_STOCKS:
             rows.append(
                 {
                     "symbol": symbol,
-                    "code": code,
+                    "code": symbol.split(".", 1)[0],
                     "name": name,
-                    "board": infer_board(symbol),
+                    "board": board,
                     "list_date": list_date or recent_ipo,
-                    "is_st": infer_is_st(name),
+                    "is_st": is_st,
                     "updated_at": now_iso,
                 }
             )
@@ -105,30 +101,28 @@ class SeedDataProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
-        norm = normalize_symbol(symbol)
+        norm = symbol.strip().upper()
         trading_days = _generate_trading_days(start_date, end_date)
         seed_int = int(hashlib.md5(norm.encode("utf-8")).hexdigest()[:8], 16)
         rng = random.Random(seed_int)
 
-        if norm == "301588.SZ":
+        if norm == "999601.SZ":
             trading_days = trading_days[-12:]
 
         base_price = 12.0 + (seed_int % 140)
-        base_vol = float(45000 + (seed_int % 180000))  # lots (手)
+        base_vol = float(45000 + (seed_int % 180000))
         price = base_price
         rows: list[dict] = []
 
-        # Deterministic showcase patterns on latest trading days
         n = len(trading_days)
-        t1_surge_symbols = {"002594.SZ", "300308.SZ", "688256.SH", "830799.BJ"}
-        t2_surge_symbols = {"601138.SH", "300750.SZ", "600122.SH", "301588.SZ"}
-        shrink_surge_symbols = {"600519.SH", "002230.SZ"}
+        t1_surge_symbols = {"999102.SZ", "999204.SZ", "999304.SH", "999401.BJ"}
+        t2_surge_symbols = {"999004.SH", "999201.SZ", "999501.SH", "999601.SZ"}
+        shrink_surge_symbols = {"999001.SH", "999106.SZ"}
 
         for idx, td in enumerate(trading_days):
             daily_ret = rng.gauss(0.0005, 0.021)
             vol_mult = rng.uniform(0.75, 1.32)
 
-            # Plant realistic periodic spikes across 3-year history for Evaluator stats
             if 20 < idx < n - 12:
                 cycle = (idx + seed_int) % 47
                 if cycle == 0:
@@ -141,10 +135,8 @@ class SeedDataProvider(DataProvider):
                     vol_mult = 3.25
                     daily_ret = rng.uniform(0.032, 0.085)
                 elif 3 <= cycle <= 7:
-                    # Slight positive momentum drift after shrink+surge
                     daily_ret += 0.006
 
-            # Plant clear showcase hits at latest date (n - 1)
             if n >= 15:
                 if norm in t1_surge_symbols:
                     if idx == n - 2:
@@ -161,7 +153,7 @@ class SeedDataProvider(DataProvider):
                         vol_mult = 1.48
                         daily_ret = 0.012
                     elif idx == n - 1:
-                        vol_mult = 2.65 + (seed_int % 4) * 0.18  # <2x vs T-1, >=3.6x vs T-2
+                        vol_mult = 2.65 + (seed_int % 4) * 0.18
                         daily_ret = 0.062 + (seed_int % 3) * 0.011
                 elif norm in shrink_surge_symbols:
                     if idx == n - 3:
@@ -183,14 +175,12 @@ class SeedDataProvider(DataProvider):
             vol = round(base_vol * vol_mult, 2)
             is_susp = False
 
-            if norm == "603999.SH" and idx == n - 1:
-                # Suspended on latest date
+            if norm == "999999.SH" and idx == n - 1:
                 open_p = high_p = low_p = close = pre_close
                 pct_chg = 0.0
                 vol = 0.0
                 is_susp = True
 
-            # Slightly compress narrow range on shrink_surge anchor day T
             if norm in shrink_surge_symbols and idx == n - 3:
                 open_p = round(close * 0.996, 2)
                 high_p = round(close * 1.012, 2)
