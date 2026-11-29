@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from quant4me.config import (
+    get_project_root,
+    load_settings,
+    resolve_data_dir,
+    resolve_strategies_dir,
+)
+from quant4me.core.models import SignalHit, UniverseConfig
+from quant4me.evaluator.signal_evaluator import SignalEvaluator
+from quant4me.pipelines.exporter import export_csv, export_tdx_txt
+from quant4me.pipelines.screen_service import ScreeningService
+from quant4me.pipelines.sync_service import DataSyncService
+from quant4me.storage.repository import MarketRepository
+from quant4me.strategies.registry import (
+    list_strategies,
+    load_preset,
+    load_presets,
+    save_preset,
+)
+
+
+class SyncStartRequest(BaseModel):
+    mode: Literal["symbols", "sample", "progressive"] = "sample"
+    symbols: list[str] = Field(default_factory=list)
+    sample_size: int = Field(default=30, ge=1, le=500)
+    years: int = Field(default=3, ge=1, le=10)
+
+
+class ScreenRequest(BaseModel):
+    strategy_id: str = "volume_surge"
+    params: dict[str, Any] = Field(default_factory=dict)
+    universe: dict[str, Any] = Field(default_factory=dict)
+    target_date: str | None = None
+    yaml_override: str | None = None
+
+
+class EvaluateRequest(BaseModel):
+    strategy_id: str = "volume_surge"
+    params: dict[str, Any] = Field(default_factory=dict)
+    universe: dict[str, Any] = Field(default_factory=dict)
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+class PresetSaveRequest(BaseModel):
+    yaml_text: str | None = None
+    strategy_id: str | None = None
+    name: str | None = None
+    description: str | None = None
+    universe: dict[str, Any] | None = None
+    params: dict[str, Any] | None = None
+
+
+class ExportRequest(BaseModel):
+    hits: list[SignalHit]
+
+
+def create_app(project_root: Path | None = None) -> FastAPI:
+    root = project_root or get_project_root()
+    settings = load_settings(root)
+    data_dir = resolve_data_dir(settings, root)
+    strategies_dir = resolve_strategies_dir(settings, root)
+
+    repo = MarketRepository(data_dir)
+    sync_service = DataSyncService(
+        repo=repo,
+        concurrency=settings.sync.concurrency,
+        chunk_size=settings.sync.chunk_size,
+    )
+    screen_service = ScreeningService(repo=repo)
+    evaluator = SignalEvaluator(repo=repo)
+
+    app = FastAPI(title="quant4me A-Share Screener API", version="0.1.0")
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @app.get("/api/health")
+    async def health() -> dict[str, str]:
+        return {"status": "ok", "version": "0.1.0"}
+
+    @app.get("/api/storage/summary")
+    async def storage_summary() -> dict[str, Any]:
+        return repo.get_storage_summary()
+
+    @app.get("/api/trade-dates")
+    async def trade_dates(limit: int = Query(default=120, ge=1, le=1000)) -> dict[str, Any]:
+        dates = repo.list_trade_dates(limit=limit)
+        return {"dates": dates, "latest": dates[0] if dates else None}
+
+    @app.post("/api/sync/seed")
+    async def sync_seed(years: int = Query(default=3, ge=1, le=5)) -> dict[str, Any]:
+        status = await sync_service.load_seed_data(years=years)
+        return status.model_dump()
+
+    @app.post("/api/sync/start")
+    async def sync_start(req: SyncStartRequest) -> dict[str, Any]:
+        try:
+            status = await sync_service.start_background_sync(
+                mode=req.mode,
+                symbols=req.symbols,
+                sample_size=req.sample_size,
+                years=req.years,
+            )
+            return status.model_dump()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/sync/stop")
+    async def sync_stop() -> dict[str, Any]:
+        return sync_service.stop_sync().model_dump()
+
+    @app.get("/api/sync/status")
+    async def sync_status() -> dict[str, Any]:
+        return sync_service.get_status().model_dump()
+
+    @app.get("/api/strategies")
+    async def get_strategies() -> dict[str, Any]:
+        return {
+            "strategies": list_strategies(),
+            "presets": load_presets(strategies_dir),
+        }
+
+    @app.get("/api/presets/{preset_name}")
+    async def get_preset(preset_name: str) -> dict[str, Any]:
+        try:
+            return load_preset(strategies_dir, preset_name)
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+    @app.put("/api/presets/{preset_name}")
+    async def put_preset(preset_name: str, req: PresetSaveRequest) -> dict[str, Any]:
+        try:
+            if req.yaml_text is not None:
+                return save_preset(strategies_dir, preset_name, yaml_text=req.yaml_text)
+            return save_preset(
+                strategies_dir,
+                preset_name,
+                payload=req.model_dump(exclude={"yaml_text"}, exclude_none=True),
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"配置校验失败: {exc}") from exc
+
+    @app.post("/api/screen")
+    async def screen(req: ScreenRequest) -> dict[str, Any]:
+        try:
+            res = screen_service.run_screen(
+                strategy_id=req.strategy_id,
+                params_dict=req.params,
+                universe_dict=req.universe,
+                target_date=req.target_date,
+                yaml_override=req.yaml_override,
+            )
+            return res.model_dump()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/evaluate")
+    async def evaluate(req: EvaluateRequest) -> dict[str, Any]:
+        try:
+            universe = UniverseConfig.model_validate(req.universe or {})
+            res = evaluator.evaluate(
+                strategy_id=req.strategy_id,
+                params_dict=req.params,
+                universe_config=universe,
+                start_date=req.start_date,
+                end_date=req.end_date,
+            )
+            return res.model_dump()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/export/{fmt}")
+    async def export_hits(fmt: Literal["csv", "tdx"], req: ExportRequest) -> Response:
+        if fmt == "csv":
+            data = export_csv(req.hits)
+            return Response(
+                content=data,
+                media_type="text/csv; charset=utf-8",
+                headers={"Content-Disposition": 'attachment; filename="quant4me_hits.csv"'},
+            )
+        data = export_tdx_txt(req.hits)
+        return Response(
+            content=data,
+            media_type="text/plain; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="quant4me_tdx.txt"'},
+        )
+
+    @app.get("/api/stocks/{symbol}/kline")
+    async def stock_kline(
+        symbol: str,
+        adjust: Literal["none", "qfq"] = "none",
+        limit: int = Query(default=160, ge=20, le=600),
+        end_date: str | None = None,
+        center_date: str | None = None,
+    ) -> dict[str, Any]:
+        return repo.get_stock_kline(
+            symbol=symbol,
+            end_date=end_date,
+            center_date=center_date,
+            limit=limit,
+            adjust=adjust,
+        )
+
+    dist_dir = root / "web" / "dist"
+    if dist_dir.exists() and (dist_dir / "index.html").exists():
+        app.mount("/", StaticFiles(directory=str(dist_dir), html=True), name="spa")
+
+    return app
+
+
+app = create_app()

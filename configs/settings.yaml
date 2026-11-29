@@ -1,0 +1,14 @@
+storage:
+  data_dir: data
+
+sync:
+  default_years: 3
+  concurrency: 10
+  chunk_size: 50
+  provider_priority:
+    - tencent
+    - eastmoney
+    - baostock
+
+configs_dir: configs
+strategies_dir: configs/strategies

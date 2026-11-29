@@ -1,0 +1,22 @@
+preset_name: shrink_surge
+strategy_id: shrink_surge
+name: 缩量锚点 + 倍量启动
+description: 锚点日 T 缩量至10日均量的65%以下且窄幅震荡（振幅<=4%），随后在 T+1 至 T+3 内出现放量>=2倍且收阳站上20日均线。
+universe:
+  exclude_suspended: true
+  exclude_st: false
+  min_listed_days: 0
+  boards:
+    - sh_main
+    - sz_main
+    - chinext
+    - star
+    - bse
+params:
+  metric: volume
+  anchor_max_vol_to_ma10: 0.65
+  anchor_max_amplitude_pct: 4.0
+  min_surge_ratio: 2.0
+  max_offset_days: 3
+  require_above_ma20: true
+  require_positive_close: true

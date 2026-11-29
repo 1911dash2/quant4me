@@ -1,0 +1,156 @@
+from __future__ import annotations
+
+import datetime as dt
+import re
+from typing import Any
+
+import httpx
+import polars as pl
+
+from quant4me.core.models import (
+    infer_board,
+    infer_is_st,
+    normalize_symbol,
+    to_tencent_code,
+)
+from quant4me.providers.base import DataProvider
+
+_HEADERS = {
+    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
+    "Referer": "https://gu.qq.com/",
+}
+
+
+class TencentProvider(DataProvider):
+    """High-speed HTTP provider using Tencent Finance K-line and quote endpoints."""
+
+    name = "tencent"
+
+    def __init__(self, timeout: float = 15.0) -> None:
+        self.timeout = timeout
+
+    async def fetch_stock_list(self) -> pl.DataFrame:
+        # Tencent does not offer a single paginated full-market list endpoint;
+        # stock list comes from Eastmoney / BaoStock, while Tencent enriches names & bars.
+        return pl.DataFrame()
+
+    async def fetch_quotes_meta(self, symbols: list[str]) -> pl.DataFrame:
+        if not symbols:
+            return pl.DataFrame()
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        rows: list[dict[str, Any]] = []
+        async with httpx.AsyncClient(headers=_HEADERS, timeout=self.timeout) as client:
+            for i in range(0, len(symbols), 60):
+                batch = symbols[i : i + 60]
+                q_param = ",".join(to_tencent_code(s) for s in batch)
+                resp = await client.get(f"https://qt.gtimg.cn/q={q_param}")
+                resp.raise_for_status()
+                text = resp.content.decode("gbk", errors="ignore")
+                for line in text.strip().split(";"):
+                    m = re.match(r'v_([a-z]{2}\d+)="(.*)"', line.strip())
+                    if not m:
+                        continue
+                    fields = m.group(2).split("~")
+                    if len(fields) < 4:
+                        continue
+                    norm = normalize_symbol(m.group(1))
+                    name = fields[1].strip()
+                    rows.append(
+                        {
+                            "symbol": norm,
+                            "code": norm.split(".", 1)[0],
+                            "name": name,
+                            "board": infer_board(norm),
+                            "list_date": None,
+                            "is_st": infer_is_st(name),
+                            "updated_at": now_iso,
+                        }
+                    )
+        return pl.DataFrame(rows) if rows else pl.DataFrame()
+
+    async def fetch_daily_bars(
+        self,
+        symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> pl.DataFrame:
+        norm = normalize_symbol(symbol)
+        tx_code = to_tencent_code(norm)
+        s_str = start_date.isoformat()
+        e_str = end_date.isoformat()
+
+        async with httpx.AsyncClient(headers=_HEADERS, timeout=self.timeout) as client:
+            raw_url = (
+                f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+                f"?param={tx_code},day,{s_str},{e_str},900,"
+            )
+            qfq_url = (
+                f"https://web.ifzq.gtimg.cn/appstock/app/fqkline/get"
+                f"?param={tx_code},day,{s_str},{e_str},900,qfq"
+            )
+            raw_resp = await client.get(raw_url)
+            raw_resp.raise_for_status()
+            raw_json = raw_resp.json()
+
+            qfq_map: dict[str, float] = {}
+            try:
+                qfq_resp = await client.get(qfq_url)
+                if qfq_resp.status_code == 200:
+                    qfq_data = qfq_resp.json().get("data", {}).get(tx_code, {})
+                    for item in qfq_data.get("qfqday") or qfq_data.get("day") or []:
+                        if len(item) >= 3:
+                            qfq_map[item[0]] = float(item[2])
+            except Exception:
+                qfq_map = {}
+
+        stock_node = raw_json.get("data", {}).get(tx_code, {})
+        day_rows = stock_node.get("day") or []
+        if not day_rows:
+            return pl.DataFrame()
+
+        parsed: list[dict[str, Any]] = []
+        prev_close: float | None = None
+        for item in day_rows:
+            if len(item) < 6:
+                continue
+            d_str = str(item[0])[:10]
+            td = dt.date.fromisoformat(d_str)
+            o = float(item[1])
+            c = float(item[2])
+            h = float(item[3])
+            l = float(item[4])
+            vol = float(item[5])  # Tencent daily volume is in lots (手)
+            # Item[8] is sometimes amount (万元 or 元 depending on endpoint version); fallback safely
+            amount = 0.0
+            if len(item) >= 9 and isinstance(item[8], (int, float, str)):
+                try:
+                    amount = float(item[8]) * 10000.0
+                except ValueError:
+                    amount = 0.0
+            if amount <= 0 and vol > 0:
+                amount = round(vol * 100.0 * c, 2)
+
+            pre_c = prev_close if prev_close is not None else o
+            pct_chg = round((c / pre_c - 1.0) * 100.0, 2) if pre_c > 0 else 0.0
+            qfq_c = qfq_map.get(d_str)
+            adj_factor = round(qfq_c / c, 6) if (qfq_c and c > 0) else 1.0
+            parsed.append(
+                {
+                    "symbol": norm,
+                    "trade_date": td,
+                    "open": o,
+                    "high": h,
+                    "low": l,
+                    "close": c,
+                    "pre_close": pre_c,
+                    "pct_chg": pct_chg,
+                    "volume": vol,
+                    "amount": amount,
+                    "turnover": 0.0,
+                    "adj_factor": adj_factor,
+                    "is_suspended": vol <= 0,
+                }
+            )
+            prev_close = c
+
+        return pl.DataFrame(parsed) if parsed else pl.DataFrame()

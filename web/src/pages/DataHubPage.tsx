@@ -1,0 +1,286 @@
+import React, { useEffect, useState } from "react";
+import { Database, Sparkles, DownloadCloud, PauseCircle, RefreshCw } from "lucide-react";
+import { api } from "../api/client";
+import { BOARD_LABELS, type StorageSummary, type SyncStatus } from "../types";
+
+interface Props {
+  summary: StorageSummary | null;
+  onDataUpdated: () => void;
+}
+
+export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
+  const [status, setStatus] = useState<SyncStatus | null>(null);
+  const [symbolsInput, setSymbolsInput] = useState("000001,600519,300750,688981,002594,830799");
+  const [sampleSize, setSampleSize] = useState(30);
+  const [years, setYears] = useState(3);
+  const [busySeed, setBusySeed] = useState(false);
+  const [errMsg, setErrMsg] = useState<string | null>(null);
+
+  const fetchStatus = async () => {
+    try {
+      const st = await api.getSyncStatus();
+      setStatus(st);
+      if (!st.running) {
+        onDataUpdated();
+      }
+    } catch {
+      // ignore transient poll error
+    }
+  };
+
+  useEffect(() => {
+    api.getSyncStatus().then(setStatus).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!status?.running) return;
+    const timer = setInterval(fetchStatus, 1200);
+    return () => clearInterval(timer);
+  }, [status?.running]);
+
+  const handleLoadSeed = async () => {
+    setBusySeed(true);
+    setErrMsg(null);
+    try {
+      const st = await api.loadSeed(years);
+      setStatus(st);
+      onDataUpdated();
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusySeed(false);
+    }
+  };
+
+  const handleStart = async (mode: "symbols" | "sample" | "progressive") => {
+    setErrMsg(null);
+    try {
+      const symbols =
+        mode === "symbols"
+          ? symbolsInput
+              .split(/[\s,，]+/)
+              .map((s) => s.trim())
+              .filter(Boolean)
+          : [];
+      const st = await api.startSync({
+        mode,
+        symbols,
+        sample_size: sampleSize,
+        years,
+      });
+      setStatus(st);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleStop = async () => {
+    try {
+      const st = await api.stopSync();
+      setStatus(st);
+    } catch (err) {
+      setErrMsg(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const pct =
+    status && status.total > 0 ? Math.min(100, Math.round((status.completed / status.total) * 100)) : 0;
+
+  return (
+    <div className="space-y-5">
+      {/* Storage KPIs */}
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <div className="text-xs text-slate-400">已同步日线标的</div>
+          <div className="mt-1 text-2xl font-bold text-white">
+            {summary?.synced_stocks ?? 0}
+            <span className="ml-1.5 text-xs font-normal text-slate-400">
+              / {summary?.total_meta_stocks ?? 0} 元数据
+            </span>
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <div className="text-xs text-slate-400">本地总日线记录</div>
+          <div className="mt-1 text-2xl font-bold text-sky-400">
+            {(summary?.total_bars ?? 0).toLocaleString()}
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <div className="text-xs text-slate-400">数据日期跨度</div>
+          <div className="mt-1 font-mono text-sm font-semibold text-slate-100">
+            {summary?.min_date || "-"} ~ {summary?.max_date || "-"}
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <div className="text-xs text-slate-400">Parquet 仓库体积</div>
+          <div className="mt-1 text-2xl font-bold text-emerald-400">
+            {summary?.bars_file_mb ?? 0} MB
+          </div>
+        </div>
+      </div>
+
+      {/* Board Breakdown */}
+      {summary && Object.keys(summary.board_counts).length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-xs">
+          <span className="font-semibold text-slate-300">股票清单板块分布：</span>
+          {Object.entries(summary.board_counts).map(([k, v]) => (
+            <span key={k} className="rounded bg-slate-800 px-2.5 py-1 text-slate-200">
+              {BOARD_LABELS[k] || k}: <b>{v}</b>
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Sync Progress Banner */}
+      {status && (
+        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-medium text-white">
+              <RefreshCw className={`h-4 w-4 text-sky-400 ${status.running ? "animate-spin" : ""}`} />
+              <span>{status.message}</span>
+              {status.current_symbol && (
+                <span className="font-mono text-slate-400">({status.current_symbol})</span>
+              )}
+            </div>
+            <div className="flex items-center gap-3">
+              {status.total > 0 && (
+                <span className="font-mono text-slate-300">
+                  {status.completed} / {status.total} ({pct}%)
+                </span>
+              )}
+              {status.running && (
+                <button
+                  type="button"
+                  onClick={handleStop}
+                  className="inline-flex items-center gap-1 rounded bg-amber-600 px-2.5 py-1 text-xs font-medium text-white hover:bg-amber-500"
+                >
+                  <PauseCircle className="h-3.5 w-3.5" /> 暂停任务
+                </button>
+              )}
+            </div>
+          </div>
+          {status.total > 0 && (
+            <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-slate-800">
+              <div
+                className="h-full bg-sky-500 transition-all duration-300"
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          )}
+          {status.errors.length > 0 && (
+            <div className="mt-2 max-h-24 overflow-y-auto rounded bg-slate-950 p-2 font-mono text-[11px] text-amber-300">
+              {status.errors.slice(0, 10).map((e, i) => (
+                <div key={i}>{e}</div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {errMsg && (
+        <div className="rounded-lg border border-red-800 bg-red-950/60 px-4 py-2 text-xs text-red-300">
+          {errMsg}
+        </div>
+      )}
+
+      {/* 3 Progressive Data Actions */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/90 p-5">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Sparkles className="h-4 w-4 text-amber-400" /> 1. 初始化内置演示行情
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-400">
+              零等待本地生成 36 只覆盖主板、创业板、科创板、北交所、*ST 与次新股的 3 年日线，内置标准「T+1 2倍 / T+2 3倍」及停牌验证用例。
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={busySeed || status?.running}
+            onClick={handleLoadSeed}
+            className="mt-4 w-full rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+          >
+            {busySeed ? "生成中..." : "一键加载 3 年演示数据"}
+          </button>
+        </div>
+
+        <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/90 p-5">
+          <div className="space-y-3">
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <DownloadCloud className="h-4 w-4 text-sky-400" /> 2. 指定代码 / 小批量真实行情
+            </div>
+            <p className="text-xs text-slate-400">
+              通过多源聚合通道并发拉取真实 A 股近 {years} 年日线与复权因子（几秒内完成验证）。
+            </p>
+            <div>
+              <label className="mb-1 block text-[11px] text-slate-400">指定股票代码（逗号分隔）</label>
+              <input
+                type="text"
+                value={symbolsInput}
+                onChange={(e) => setSymbolsInput(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 font-mono text-xs text-white"
+              />
+            </div>
+            <div className="flex items-center gap-2 text-xs">
+              <span className="text-slate-400">或抽样数量:</span>
+              <input
+                type="number"
+                min={5}
+                max={300}
+                value={sampleSize}
+                onChange={(e) => setSampleSize(Number(e.target.value) || 30)}
+                className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
+              />
+              <span className="text-slate-400">年数:</span>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={years}
+                onChange={(e) => setYears(Number(e.target.value) || 3)}
+                className="w-14 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
+              />
+            </div>
+          </div>
+          <div className="mt-4 flex gap-2">
+            <button
+              type="button"
+              disabled={status?.running}
+              onClick={() => handleStart("symbols")}
+              className="flex-1 rounded-lg bg-sky-600 px-3 py-2 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+            >
+              拉取指定代码
+            </button>
+            <button
+              type="button"
+              disabled={status?.running}
+              onClick={() => handleStart("sample")}
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            >
+              抽样拉取 {sampleSize} 只
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/90 p-5">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-bold text-white">
+              <Database className="h-4 w-4 text-emerald-400" /> 3. 全A股渐进式补数 (断点续传)
+            </div>
+            <p className="mt-2 text-xs leading-relaxed text-slate-400">
+              后台分批同步全市场 5000+ 只股票近 {years} 年日线，每批 50 只落盘写入 DuckDB/Parquet 水位线。随时可点“暂停”，下次自动跳过已同步标的继续补齐。
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={status?.running}
+            onClick={() => handleStart("progressive")}
+            className="mt-4 w-full rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white hover:bg-emerald-500 disabled:opacity-50"
+          >
+            开始 / 继续全市场渐进补数
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
