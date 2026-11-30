@@ -14,10 +14,12 @@ def test_dashboard_html_and_core_api_endpoints(tmp_path):
 
     client = TestClient(create_app(project_root=tmp_path))
 
-    # 1. Root serves Web Dashboard HTML
+    # 1. Root serves Web Dashboard HTML without YAML editor & with Evaluator panel
     root_res = client.get("/")
     assert root_res.status_code == 200
     assert "quant4me" in root_res.text
+    assert "yamlEditor" not in root_res.text
+    assert "evaluatorActionBox" in root_res.text
 
     # 2. Health & Seed isolated test repo
     assert client.get("/api/health").status_code == 200
@@ -41,6 +43,40 @@ def test_dashboard_html_and_core_api_endpoints(tmp_path):
 
     preset = client.get("/api/presets/volume_surge").json()
     assert preset["strategy_id"] == "volume_surge"
+    assert preset["is_builtin"] is True
+
+    # 3b. Save-as & Delete custom preset in DuckDB
+    put_res = client.put(
+        "/api/presets/custom_surge",
+        json={
+            "strategy_id": "volume_surge",
+            "name": "双创倍量测试",
+            "universe": {
+                "exclude_suspended": True,
+                "exclude_st": True,
+                "min_listed_days": 30,
+                "boards": ["chinext", "star"],
+            },
+            "params": {
+                "metric": "amount",
+                "combine_mode": "or",
+                "rules": [{"offset": 1, "min_ratio": 2.5, "enabled": True}],
+            },
+        },
+    )
+    assert put_res.status_code == 200
+    assert put_res.json()["is_builtin"] is False
+
+    got_custom = client.get("/api/presets/custom_surge")
+    assert got_custom.status_code == 200
+    assert got_custom.json()["params"]["metric"] == "amount"
+
+    del_builtin = client.delete("/api/presets/volume_surge")
+    assert del_builtin.status_code == 400
+
+    del_custom = client.delete("/api/presets/custom_surge")
+    assert del_custom.status_code == 200
+    assert all(p["preset_name"] != "custom_surge" for p in del_custom.json()["presets"])
 
     # 4. Screen
     scr_res = client.post(

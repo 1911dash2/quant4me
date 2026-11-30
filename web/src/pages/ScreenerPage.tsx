@@ -19,8 +19,6 @@ interface Props {
   selectedPresetName: string;
   params: Record<string, any>;
   universe: UniverseConfig;
-  yamlText: string;
-  mode: "form" | "yaml";
   tradeDates: string[];
   targetDate: string;
   screenResult: ScreenResponse | null;
@@ -30,11 +28,11 @@ interface Props {
   onSelectStrategy: (id: string) => void;
   onChangeParams: (next: Record<string, any>) => void;
   onChangeUniverse: (next: UniverseConfig) => void;
-  onChangeYaml: (text: string) => void;
-  onChangeMode: (m: "form" | "yaml") => void;
   onChangeTargetDate: (d: string) => void;
   onRun: () => void;
   onSavePreset: () => void;
+  onSaveAsPreset: (displayName: string) => void;
+  onDeletePreset: () => void;
   onInspectSignal: (sig: SelectedSignalFocus) => void;
   onJumpDataHub: () => void;
 }
@@ -46,8 +44,6 @@ export const ScreenerPage: React.FC<Props> = ({
   selectedPresetName,
   params,
   universe,
-  yamlText,
-  mode,
   tradeDates,
   targetDate,
   screenResult,
@@ -57,11 +53,11 @@ export const ScreenerPage: React.FC<Props> = ({
   onSelectStrategy,
   onChangeParams,
   onChangeUniverse,
-  onChangeYaml,
-  onChangeMode,
   onChangeTargetDate,
   onRun,
   onSavePreset,
+  onSaveAsPreset,
+  onDeletePreset,
   onInspectSignal,
   onJumpDataHub,
 }) => {
@@ -119,8 +115,7 @@ export const ScreenerPage: React.FC<Props> = ({
           selectedPresetName={selectedPresetName}
           params={params}
           universe={universe}
-          yamlText={yamlText}
-          mode={mode}
+          panelMode="screener"
           tradeDates={tradeDates}
           targetDate={targetDate}
           running={running}
@@ -129,11 +124,11 @@ export const ScreenerPage: React.FC<Props> = ({
           onSelectStrategy={onSelectStrategy}
           onChangeParams={onChangeParams}
           onChangeUniverse={onChangeUniverse}
-          onChangeYaml={onChangeYaml}
-          onChangeMode={onChangeMode}
           onChangeTargetDate={onChangeTargetDate}
           onRun={onRun}
           onSavePreset={onSavePreset}
+          onSaveAsPreset={onSaveAsPreset}
+          onDeletePreset={onDeletePreset}
         />
       </div>
 

@@ -30,8 +30,6 @@ export const App: React.FC = () => {
   const [selectedStrategyId, setSelectedStrategyId] = useState("volume_surge");
   const [params, setParams] = useState<Record<string, any>>({});
   const [universe, setUniverse] = useState<UniverseConfig>(DEFAULT_UNIVERSE);
-  const [yamlText, setYamlText] = useState("");
-  const [mode, setMode] = useState<"form" | "yaml">("form");
 
   const [tradeDates, setTradeDates] = useState<string[]>([]);
   const [targetDate, setTargetDate] = useState("");
@@ -77,7 +75,6 @@ export const App: React.FC = () => {
           setSelectedStrategyId(defaultPreset.strategy_id);
           setParams(defaultPreset.params);
           setUniverse(defaultPreset.universe);
-          setYamlText(defaultPreset.yaml_text);
 
           if (latest) {
             api
@@ -102,7 +99,6 @@ export const App: React.FC = () => {
     setSelectedStrategyId(p.strategy_id);
     setParams(p.params);
     setUniverse(p.universe);
-    setYamlText(p.yaml_text);
   };
 
   const handleSelectStrategy = (id: string) => {
@@ -120,7 +116,6 @@ export const App: React.FC = () => {
         params,
         universe,
         target_date: targetDate || null,
-        yaml_override: mode === "yaml" ? yamlText : null,
       });
       setScreenResult(res);
     } catch (err) {
@@ -133,21 +128,66 @@ export const App: React.FC = () => {
   const handleSavePreset = async () => {
     setSavingPreset(true);
     try {
-      const saved = await api.savePreset(
-        selectedPresetName,
-        mode === "yaml"
-          ? { yaml_text: yamlText }
-          : { strategy_id: selectedStrategyId, universe, params }
-      );
-      setPresets((prev) =>
-        prev.map((p) => (p.preset_name === saved.preset_name ? saved : p))
-      );
+      const saved = await api.savePreset(selectedPresetName, {
+        strategy_id: selectedStrategyId,
+        universe,
+        params,
+      });
+      setPresets((prev) => {
+        const exists = prev.some((p) => p.preset_name === saved.preset_name);
+        return exists
+          ? prev.map((p) => (p.preset_name === saved.preset_name ? saved : p))
+          : [...prev, saved];
+      });
       setParams(saved.params);
       setUniverse(saved.universe);
-      setYamlText(saved.yaml_text);
-      showToast(`已保存预设 ${saved.preset_name}.yaml`);
+      showToast(`已保存预设「${saved.name}」`);
     } catch (err) {
       showToast(`保存失败: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+
+  const handleSaveAsPreset = async (displayName: string) => {
+    const slug = `custom_${Date.now().toString(36)}`;
+    setSavingPreset(true);
+    try {
+      const saved = await api.savePreset(slug, {
+        strategy_id: selectedStrategyId,
+        name: displayName,
+        universe,
+        params,
+      });
+      setPresets((prev) => [...prev, saved]);
+      setSelectedPresetName(saved.preset_name);
+      setParams(saved.params);
+      setUniverse(saved.universe);
+      showToast(`已另存预设「${saved.name}」`);
+    } catch (err) {
+      showToast(`另存失败: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setSavingPreset(false);
+    }
+  };
+
+  const handleDeletePreset = async () => {
+    const cur = presets.find((p) => p.preset_name === selectedPresetName);
+    if (!cur || cur.is_builtin !== false) return;
+    setSavingPreset(true);
+    try {
+      const res = await api.deletePreset(selectedPresetName);
+      setPresets(res.presets);
+      if (res.presets.length > 0) {
+        const first = res.presets[0];
+        setSelectedPresetName(first.preset_name);
+        setSelectedStrategyId(first.strategy_id);
+        setParams(first.params);
+        setUniverse(first.universe);
+      }
+      showToast(`已删除预设「${cur.name}」`);
+    } catch (err) {
+      showToast(`删除失败: ${err instanceof Error ? err.message : String(err)}`);
     } finally {
       setSavingPreset(false);
     }
@@ -226,8 +266,6 @@ export const App: React.FC = () => {
             selectedPresetName={selectedPresetName}
             params={params}
             universe={universe}
-            yamlText={yamlText}
-            mode={mode}
             tradeDates={tradeDates}
             targetDate={targetDate}
             screenResult={screenResult}
@@ -237,11 +275,11 @@ export const App: React.FC = () => {
             onSelectStrategy={handleSelectStrategy}
             onChangeParams={setParams}
             onChangeUniverse={setUniverse}
-            onChangeYaml={setYamlText}
-            onChangeMode={setMode}
             onChangeTargetDate={setTargetDate}
             onRun={handleRunScreen}
             onSavePreset={handleSavePreset}
+            onSaveAsPreset={handleSaveAsPreset}
+            onDeletePreset={handleDeletePreset}
             onInspectSignal={setActiveSignal}
             onJumpDataHub={() => setTab("data")}
           />
@@ -249,10 +287,21 @@ export const App: React.FC = () => {
 
         {tab === "evaluator" && (
           <EvaluatorPage
-            strategyId={selectedStrategyId}
+            strategies={strategies}
+            presets={presets}
+            selectedStrategyId={selectedStrategyId}
+            selectedPresetName={selectedPresetName}
             strategyName={currentStrategyName}
             params={params}
             universe={universe}
+            saving={savingPreset}
+            onSelectPreset={handleSelectPreset}
+            onSelectStrategy={handleSelectStrategy}
+            onChangeParams={setParams}
+            onChangeUniverse={setUniverse}
+            onSavePreset={handleSavePreset}
+            onSaveAsPreset={handleSaveAsPreset}
+            onDeletePreset={handleDeletePreset}
             onInspectSignal={setActiveSignal}
           />
         )}

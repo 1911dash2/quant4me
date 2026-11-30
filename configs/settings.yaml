@@ -11,4 +11,3 @@ sync:
     - tencent
 
 configs_dir: configs
-strategies_dir: configs/strategies

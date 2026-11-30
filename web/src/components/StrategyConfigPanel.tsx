@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { Play, Save, Plus, Trash2, Code2, SlidersHorizontal } from "lucide-react";
+import { Play, Save, Plus, Trash2, CopyPlus } from "lucide-react";
 import {
   BOARD_LABELS,
   type StrategyMeta,
@@ -15,21 +15,24 @@ interface Props {
   selectedPresetName: string;
   params: Record<string, any>;
   universe: UniverseConfig;
-  yamlText: string;
-  mode: "form" | "yaml";
-  tradeDates: string[];
-  targetDate: string;
+  panelMode?: "screener" | "evaluator";
+  tradeDates?: string[];
+  targetDate?: string;
+  evalStartDate?: string;
+  evalEndDate?: string;
   running: boolean;
   saving: boolean;
   onSelectPreset: (presetName: string) => void;
   onSelectStrategy: (strategyId: string) => void;
   onChangeParams: (next: Record<string, any>) => void;
   onChangeUniverse: (next: UniverseConfig) => void;
-  onChangeYaml: (text: string) => void;
-  onChangeMode: (m: "form" | "yaml") => void;
-  onChangeTargetDate: (d: string) => void;
+  onChangeTargetDate?: (d: string) => void;
+  onChangeEvalStartDate?: (d: string) => void;
+  onChangeEvalEndDate?: (d: string) => void;
   onRun: () => void;
   onSavePreset: () => void;
+  onSaveAsPreset?: (displayName: string) => void;
+  onDeletePreset?: () => void;
 }
 
 const ALL_BOARD_KEYS = ["sh_main", "sz_main", "chinext", "star", "bse"];
@@ -41,24 +44,29 @@ export const StrategyConfigPanel: React.FC<Props> = ({
   selectedPresetName,
   params,
   universe,
-  yamlText,
-  mode,
-  tradeDates,
-  targetDate,
+  panelMode = "screener",
+  tradeDates = [],
+  targetDate = "",
+  evalStartDate = "",
+  evalEndDate = "",
   running,
   saving,
   onSelectPreset,
   onSelectStrategy,
   onChangeParams,
   onChangeUniverse,
-  onChangeYaml,
-  onChangeMode,
   onChangeTargetDate,
+  onChangeEvalStartDate,
+  onChangeEvalEndDate,
   onRun,
   onSavePreset,
+  onSaveAsPreset,
+  onDeletePreset,
 }) => {
   const [showAnchorOpts, setShowAnchorOpts] = useState(Boolean(params.anchor_enabled));
   const currentMeta = strategies.find((s) => s.strategy_id === selectedStrategyId);
+  const currentPreset = presets.find((p) => p.preset_name === selectedPresetName);
+  const isBuiltinPreset = !currentPreset || currentPreset.is_builtin !== false;
 
   const toggleBoard = (b: string) => {
     const exists = universe.boards.includes(b);
@@ -321,6 +329,43 @@ export const StrategyConfigPanel: React.FC<Props> = ({
           ))}
         </select>
 
+        <div className="flex gap-1.5">
+          <button
+            type="button"
+            disabled={saving}
+            onClick={onSavePreset}
+            title="保存参数到当前预设"
+            className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" /> 保存
+          </button>
+          {onSaveAsPreset && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => {
+                const name = window.prompt("请输入新预设名称（如：双创倍量）", "")?.trim();
+                if (name) onSaveAsPreset(name);
+              }}
+              title="另存为新预设"
+              className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            >
+              <CopyPlus className="h-3.5 w-3.5" /> 另存
+            </button>
+          )}
+          {onDeletePreset && !isBuiltinPreset && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onDeletePreset}
+              title="删除自定义预设"
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-red-900/60 bg-red-950/40 px-2.5 py-1.5 text-xs font-medium text-red-300 hover:bg-red-900/50 disabled:opacity-50"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> 删除
+            </button>
+          )}
+        </div>
+
         <div className="flex items-center gap-2 text-xs text-slate-400">
           <span>底层引擎:</span>
           <select
@@ -340,146 +385,130 @@ export const StrategyConfigPanel: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Mode Switch */}
-      <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-1 text-xs">
-        <button
-          type="button"
-          onClick={() => onChangeMode("form")}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition ${
-            mode === "form" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <SlidersHorizontal className="h-3.5 w-3.5" /> 可视化调参
-        </button>
-        <button
-          type="button"
-          onClick={() => onChangeMode("yaml")}
-          className={`flex flex-1 items-center justify-center gap-1.5 rounded-md py-1.5 font-medium transition ${
-            mode === "yaml" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
-          }`}
-        >
-          <Code2 className="h-3.5 w-3.5" /> YAML 配置
-        </button>
+      {selectedStrategyId === "volume_surge" ? renderVolumeSurgeForm() : renderGenericSchemaForm()}
+
+      {/* Universe Filter */}
+      <div className="space-y-2.5 border-t border-slate-800 pt-3">
+        <div className="text-xs font-semibold text-slate-300">股票池范围 (默认全A仅除停牌)</div>
+        <div className="flex flex-wrap gap-1.5">
+          {ALL_BOARD_KEYS.map((b) => {
+            const active = universe.boards.includes(b);
+            return (
+              <button
+                key={b}
+                type="button"
+                onClick={() => toggleBoard(b)}
+                className={`rounded-md border px-2 py-1 text-xs transition ${
+                  active
+                    ? "border-sky-500/60 bg-sky-500/15 text-sky-300"
+                    : "border-slate-800 bg-slate-950 text-slate-500"
+                }`}
+              >
+                {BOARD_LABELS[b]}
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300">
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={universe.exclude_suspended}
+              onChange={(e) =>
+                onChangeUniverse({ ...universe, exclude_suspended: e.target.checked })
+              }
+              className="accent-sky-500"
+            />
+            剔除停牌
+          </label>
+          <label className="flex items-center gap-1.5">
+            <input
+              type="checkbox"
+              checked={universe.exclude_st}
+              onChange={(e) =>
+                onChangeUniverse({ ...universe, exclude_st: e.target.checked })
+              }
+              className="accent-sky-500"
+            />
+            剔除 ST
+          </label>
+        </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-slate-400">最少上市天数:</span>
+          <input
+            type="number"
+            min={0}
+            value={universe.min_listed_days}
+            onChange={(e) =>
+              onChangeUniverse({ ...universe, min_listed_days: Number(e.target.value) || 0 })
+            }
+            className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
+          />
+          <span className="text-slate-500">(0=含新股)</span>
+        </div>
       </div>
 
-      {mode === "form" ? (
-        <>
-          {selectedStrategyId === "volume_surge" ? renderVolumeSurgeForm() : renderGenericSchemaForm()}
-
-          {/* Universe Filter */}
-          <div className="space-y-2.5 border-t border-slate-800 pt-3">
-            <div className="text-xs font-semibold text-slate-300">股票池范围 (默认全A仅除停牌)</div>
-            <div className="flex flex-wrap gap-1.5">
-              {ALL_BOARD_KEYS.map((b) => {
-                const active = universe.boards.includes(b);
-                return (
-                  <button
-                    key={b}
-                    type="button"
-                    onClick={() => toggleBoard(b)}
-                    className={`rounded-md border px-2 py-1 text-xs transition ${
-                      active
-                        ? "border-sky-500/60 bg-sky-500/15 text-sky-300"
-                        : "border-slate-800 bg-slate-950 text-slate-500"
-                    }`}
-                  >
-                    {BOARD_LABELS[b]}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-slate-300">
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={universe.exclude_suspended}
-                  onChange={(e) =>
-                    onChangeUniverse({ ...universe, exclude_suspended: e.target.checked })
-                  }
-                  className="accent-sky-500"
-                />
-                剔除停牌
-              </label>
-              <label className="flex items-center gap-1.5">
-                <input
-                  type="checkbox"
-                  checked={universe.exclude_st}
-                  onChange={(e) =>
-                    onChangeUniverse({ ...universe, exclude_st: e.target.checked })
-                  }
-                  className="accent-sky-500"
-                />
-                剔除 ST
-              </label>
-            </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-slate-400">最少上市天数:</span>
-              <input
-                type="number"
-                min={0}
-                value={universe.min_listed_days}
-                onChange={(e) =>
-                  onChangeUniverse({ ...universe, min_listed_days: Number(e.target.value) || 0 })
-                }
-                className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-              />
-              <span className="text-slate-500">(0=含新股)</span>
-            </div>
+      {/* Mode-specific Date & Run Action */}
+      {panelMode === "screener" ? (
+        <div className="space-y-2.5 border-t border-slate-800 pt-3">
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">选股基准收盘日</label>
+            <select
+              value={targetDate}
+              onChange={(e) => onChangeTargetDate?.(e.target.value)}
+              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+            >
+              {tradeDates.length === 0 && <option value="">暂无本地交易日数据</option>}
+              {tradeDates.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
           </div>
-        </>
-      ) : (
-        <div>
-          <textarea
-            value={yamlText}
-            onChange={(e) => onChangeYaml(e.target.value)}
-            rows={16}
-            spellCheck={false}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 p-3 font-mono text-xs leading-relaxed text-emerald-300 focus:border-sky-500 focus:outline-none"
-          />
-          <p className="mt-1 text-[11px] text-slate-500">
-            修改 YAML 后可直接点击“执行选股”临时试跑，或点击“保存预设”持久化到 configs/strategies/。
-          </p>
-        </div>
-      )}
 
-      {/* Target Date + Actions */}
-      <div className="space-y-2.5 border-t border-slate-800 pt-3">
-        <div>
-          <label className="mb-1 block text-xs text-slate-400">选股基准收盘日</label>
-          <select
-            value={targetDate}
-            onChange={(e) => onChangeTargetDate(e.target.value)}
-            className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-          >
-            {tradeDates.length === 0 && <option value="">暂无本地交易日数据</option>}
-            {tradeDates.map((d) => (
-              <option key={d} value={d}>
-                {d}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex gap-2">
           <button
             type="button"
             disabled={running}
             onClick={onRun}
-            className="flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
           >
             <Play className="h-4 w-4" /> {running ? "扫描中..." : "立即执行选股"}
           </button>
+        </div>
+      ) : (
+        <div className="space-y-2.5 border-t border-slate-800 pt-3">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">回测起始日</label>
+              <input
+                type="date"
+                value={evalStartDate}
+                onChange={(e) => onChangeEvalStartDate?.(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">回测截止日</label>
+              <input
+                type="date"
+                value={evalEndDate}
+                onChange={(e) => onChangeEvalEndDate?.(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+              />
+            </div>
+          </div>
+
           <button
             type="button"
-            disabled={saving}
-            onClick={onSavePreset}
-            title="保存到 YAML 预设"
-            className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-700 disabled:opacity-50"
+            disabled={running}
+            onClick={onRun}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3 py-2 text-sm font-semibold text-white transition hover:bg-sky-500 disabled:opacity-50"
           >
-            <Save className="h-4 w-4" /> 保存
+            <Play className="h-4 w-4" /> {running ? "计算中..." : "立即运行回测"}
           </button>
         </div>
-      </div>
+      )}
     </aside>
   );
 };

@@ -10,7 +10,7 @@
    `core -> storage / providers -> universe / factors -> strategies -> evaluator / pipelines -> api / cli -> web`
    禁止下层模块反向导入上层模块；所有第三方行情字段必须在 `providers/` 内归一化为 `BARS_SCHEMA`（成交量统一单位为**手**）。
 2. **零冲突策略扩展**：
-   新增选股策略直接在 `src/quant4me/strategies/` 下新建 `.py` 文件并继承 `BaseStrategy` + `@register_strategy`（框架自动扫描发现，无需修改 `registry.py`），并在 `configs/strategies/` 补充对应 `.yaml` 预设。
+   新增选股策略直接在 `src/quant4me/strategies/` 下新建 `.py` 文件并继承 `BaseStrategy` + `@register_strategy`（框架自动扫描发现，无需修改 `registry.py`）；默认参数由策略的 `ParamModel` 自动定义，用户调参预设持久化在 `quant4me.duckdb` 的 `strategy_presets` 表中并在 WebUI 参数面板渲染。
 3. **严禁未来函数**：
    策略 `scan_signals_df` 中绝对禁止出现负偏移（如 `shift(-k)`）；未来收益统计统一由 `SignalEvaluator` 计算。
 4. **A股视觉规范**：

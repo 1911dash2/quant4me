@@ -28,7 +28,6 @@ class AppSettings(BaseModel):
     storage: StorageSettings = Field(default_factory=StorageSettings)
     sync: SyncSettings = Field(default_factory=SyncSettings)
     configs_dir: str = "configs"
-    strategies_dir: str = "configs/strategies"
 
 
 def load_settings(project_root: Path | None = None) -> AppSettings:
@@ -44,14 +43,6 @@ def load_settings(project_root: Path | None = None) -> AppSettings:
 def resolve_data_dir(settings: AppSettings, project_root: Path | None = None) -> Path:
     root = project_root or get_project_root()
     p = Path(settings.storage.data_dir)
-    if p.is_absolute():
-        return p
-    return (root / p).resolve()
-
-
-def resolve_strategies_dir(settings: AppSettings, project_root: Path | None = None) -> Path:
-    root = project_root or get_project_root()
-    p = Path(settings.strategies_dir)
     if p.is_absolute():
         return p
     return (root / p).resolve()

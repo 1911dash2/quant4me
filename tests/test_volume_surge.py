@@ -3,9 +3,11 @@ from __future__ import annotations
 import datetime as dt
 
 import polars as pl
+import pytest
 
 from quant4me.core.models import UniverseConfig
-from quant4me.strategies.registry import load_preset, save_preset
+from quant4me.storage.repository import MarketRepository
+from quant4me.strategies.registry import delete_preset, load_preset, load_presets, save_preset
 from quant4me.strategies.volume_surge import (
     VolumeSurgeParams,
     VolumeSurgeRule,
@@ -126,9 +128,15 @@ def test_volume_surge_and_mode_requires_both_rules():
     assert hits["trade_date"][0] == dt.date(2026, 11, 24)
 
 
-def test_yaml_preset_roundtrip(tmp_path):
+def test_duckdb_preset_roundtrip_and_delete(tmp_path):
+    repo = MarketRepository(tmp_path / "data")
+    presets = load_presets(repo)
+    preset_map = {p["preset_name"]: p for p in presets}
+    assert "volume_surge" in preset_map and preset_map["volume_surge"]["is_builtin"] is True
+    assert "shrink_surge" in preset_map and preset_map["shrink_surge"]["is_builtin"] is True
+
     saved = save_preset(
-        tmp_path,
+        repo,
         "custom_surge",
         payload={
             "strategy_id": "volume_surge",
@@ -141,9 +149,18 @@ def test_yaml_preset_roundtrip(tmp_path):
             },
         },
     )
-    loaded = load_preset(tmp_path, "custom_surge")
+    assert saved["is_builtin"] is False
+
+    loaded = load_preset(repo, "custom_surge")
     assert loaded["strategy_id"] == "volume_surge"
     assert loaded["universe"]["exclude_st"] is True
     assert loaded["params"]["metric"] == "amount"
     assert loaded["params"]["rules"][0]["min_ratio"] == 2.5
-    assert "min_ratio: 2.5" in saved["yaml_text"]
+    assert loaded["is_builtin"] is False
+
+    with pytest.raises(ValueError, match="内置默认预设"):
+        delete_preset(repo, "volume_surge")
+
+    delete_preset(repo, "custom_surge")
+    with pytest.raises(KeyError, match="Preset not found"):
+        load_preset(repo, "custom_surge")

@@ -56,15 +56,11 @@
       background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px;
     }
     .label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 5px; }
-    select, input[type="text"], input[type="number"], input[type="date"], textarea {
+    select, input[type="text"], input[type="number"], input[type="date"] {
       width: 100%; background: var(--bg); color: var(--text); border: 1px solid #334155;
       border-radius: 8px; padding: 7px 10px; font-size: 12px; outline: none;
     }
-    select:focus, input:focus, textarea:focus { border-color: var(--accent-hover); }
-    textarea.yaml-box {
-      font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #6ee7b7;
-      line-height: 1.5; min-height: 290px; resize: vertical;
-    }
+    select:focus, input:focus { border-color: var(--accent-hover); }
     .btn {
       border: 1px solid #334155; background: #1e293b; color: var(--text);
       padding: 7px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 600;
@@ -172,23 +168,23 @@
   </header>
 
   <main class="container">
-    <!-- TAB 1: SCREENER -->
-    <section id="tab-screener">
+    <!-- TAB 1 & 2 SHARED WORKSPACE (SCREENER + EVALUATOR) -->
+    <section id="tab-workspace">
       <div class="grid-screen">
         <aside class="card" style="display:flex;flex-direction:column;gap:14px;">
           <div>
             <label class="label">策略与预设模板</label>
             <select id="presetSelect"></select>
             <div class="row" style="margin-top:8px;">
+              <button type="button" id="btnSavePreset" class="btn" style="flex:1;padding:5px 8px;">保存</button>
+              <button type="button" id="btnSaveAsPreset" class="btn" style="flex:1;padding:5px 8px;">另存</button>
+              <button type="button" id="btnDeletePreset" class="btn" style="padding:5px 8px;color:#f87171;">删除</button>
+            </div>
+            <div class="row" style="margin-top:8px;">
               <span style="font-size:11px;color:var(--muted);white-space:nowrap;">底层引擎:</span>
               <select id="strategySelect"></select>
             </div>
             <div id="strategyDesc" style="margin-top:6px;font-size:11px;color:var(--muted);line-height:1.5;"></div>
-          </div>
-
-          <div class="seg">
-            <button type="button" id="modeFormBtn" class="active">可视化调参</button>
-            <button type="button" id="modeYamlBtn">YAML 配置</button>
           </div>
 
           <div id="formConfigBox" style="display:flex;flex-direction:column;gap:12px;">
@@ -213,26 +209,31 @@
             </div>
           </div>
 
-          <div id="yamlConfigBox" class="hidden">
-            <textarea id="yamlEditor" class="yaml-box" spellcheck="false"></textarea>
-            <div style="margin-top:5px;font-size:11px;color:var(--muted);">
-              支持直接修改 YAML 后点“立即执行选股”试跑，或点“保存”写入 configs/strategies/。
-            </div>
-          </div>
-
-          <div style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+          <div id="screenerActionBox" style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
             <div>
               <label class="label">选股基准收盘日</label>
               <select id="targetDateSelect"></select>
             </div>
-            <div class="row">
-              <button type="button" id="btnRunScreen" class="btn btn-primary" style="flex:1;">立即执行选股</button>
-              <button type="button" id="btnSavePreset" class="btn">保存</button>
+            <button type="button" id="btnRunScreen" class="btn btn-primary" style="width:100%;">立即执行选股</button>
+          </div>
+
+          <div id="evaluatorActionBox" class="hidden" style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <label class="label">回测起始日</label>
+                <input type="date" id="evalStart" />
+              </div>
+              <div>
+                <label class="label">回测截止日</label>
+                <input type="date" id="evalEnd" />
+              </div>
             </div>
+            <button type="button" id="btnRunEval" class="btn btn-primary" style="width:100%;">立即运行回测</button>
           </div>
         </aside>
 
-        <div style="display:flex;flex-direction:column;gap:14px;">
+        <div>
+          <div id="pane-screener" style="display:flex;flex-direction:column;gap:14px;">
           <div class="card row-between" style="padding:12px 16px;">
             <div class="row" style="gap:18px;flex-wrap:wrap;">
               <span>扫描日: <b class="mono" id="resDate">-</b></span>
@@ -266,61 +267,54 @@
               </tbody>
             </table>
           </div>
-        </div>
-      </div>
-    </section>
+          </div>
 
-    <!-- TAB 2: EVALUATOR -->
-    <section id="tab-evaluator" class="hidden">
-      <div class="card row-between" style="margin-bottom:16px;">
-        <div>
-          <div style="font-size:15px;font-weight:700;color:#fff;" id="evalTitle">历史信号统计评估</div>
-          <div style="font-size:12px;color:var(--muted);margin-top:3px;">
-            复用当前选股工作台的策略参数与股票池范围，统计触发后 T+1 / T+3 / T+5 / T+10 收益与胜率。
+          <!-- PANE 2: EVALUATOR -->
+          <div id="pane-evaluator" class="hidden" style="display:flex;flex-direction:column;gap:16px;">
+            <div class="card">
+              <div style="font-size:15px;font-weight:700;color:#fff;" id="evalTitle">历史信号统计评估</div>
+              <div style="font-size:12px;color:var(--muted);margin-top:3px;">
+                直接调整左侧参数与股票池范围并点击“立即运行回测”，实时评估 T+1 / T+3 / T+5 / T+10 胜率与收益分布。
+              </div>
+            </div>
+
+            <div class="kpi-grid" id="horizonCards" style="margin-bottom:0;"></div>
+
+            <div class="cards-2" style="margin-bottom:0;">
+              <div class="card">
+                <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:10px;">各周期胜率与平均收益对比</div>
+                <div id="horizonChartBox" style="display:flex;flex-direction:column;gap:10px;"></div>
+              </div>
+              <div class="card">
+                <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:10px;" id="evalSummaryTitle">月度信号触发分布</div>
+                <div id="monthlyChartBox" style="display:flex;align-items:flex-end;gap:4px;height:150px;overflow-x:auto;padding-top:16px;"></div>
+              </div>
+            </div>
+
+            <div class="table-wrap">
+              <div style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:12px;font-weight:600;color:#cbd5e1;">
+                最近历史信号明细（点击任意行可回看当时 K 线与 [T / T+k] 触发标记）
+              </div>
+              <table>
+                <thead>
+                  <tr>
+                    <th>触发日期</th>
+                    <th>代码 / 名称</th>
+                    <th>板块</th>
+                    <th>触发分支</th>
+                    <th>当日涨幅</th>
+                    <th>T+1</th>
+                    <th>T+3</th>
+                    <th>T+5</th>
+                    <th>T+10</th>
+                    <th style="text-align:right;">复盘</th>
+                  </tr>
+                </thead>
+                <tbody id="evalTableBody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
-        <div class="row" style="flex-wrap:wrap;">
-          <input type="date" id="evalStart" style="width:140px;" />
-          <span style="color:var(--muted);">至</span>
-          <input type="date" id="evalEnd" style="width:140px;" />
-          <button type="button" class="btn btn-primary" id="btnRunEval">运行统计</button>
-        </div>
-      </div>
-
-      <div class="kpi-grid" id="horizonCards"></div>
-
-      <div class="cards-2">
-        <div class="card">
-          <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:10px;">各周期胜率与平均收益对比</div>
-          <div id="horizonChartBox" style="display:flex;flex-direction:column;gap:10px;"></div>
-        </div>
-        <div class="card">
-          <div style="font-size:12px;font-weight:600;color:#cbd5e1;margin-bottom:10px;" id="evalSummaryTitle">月度信号触发分布</div>
-          <div id="monthlyChartBox" style="display:flex;align-items:flex-end;gap:4px;height:150px;overflow-x:auto;padding-top:16px;"></div>
-        </div>
-      </div>
-
-      <div class="table-wrap">
-        <div style="padding:10px 14px;border-bottom:1px solid var(--border);font-size:12px;font-weight:600;color:#cbd5e1;">
-          最近历史信号明细（点击任意行可回看当时 K 线与 [T / T+k] 触发标记）
-        </div>
-        <table>
-          <thead>
-            <tr>
-              <th>触发日期</th>
-              <th>代码 / 名称</th>
-              <th>板块</th>
-              <th>触发分支</th>
-              <th>当日涨幅</th>
-              <th>T+1</th>
-              <th>T+3</th>
-              <th>T+5</th>
-              <th>T+10</th>
-              <th style="text-align:right;">复盘</th>
-            </tr>
-          </thead>
-          <tbody id="evalTableBody"></tbody>
-        </table>
       </div>
     </section>
 
@@ -452,8 +446,6 @@
       strategyId: "volume_surge",
       params: {},
       universe: { exclude_suspended: true, exclude_st: false, min_listed_days: 0, boards: [...ALL_BOARDS] },
-      yamlText: "",
-      mode: "form",
       tradeDates: [],
       targetDate: "",
       screenResult: null,
@@ -495,11 +487,19 @@
         document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
         btn.classList.add("active");
         const target = btn.dataset.tab;
-        ["screener", "evaluator", "data"].forEach((t) => {
-          $(`tab-${t}`).classList.toggle("hidden", t !== target);
-        });
-        if (target === "evaluator") runEvaluate();
-        if (target === "data") refreshDataHub();
+        const isData = target === "data";
+        $("tab-workspace").classList.toggle("hidden", isData);
+        $("tab-data").classList.toggle("hidden", !isData);
+        if (!isData) {
+          const isEval = target === "evaluator";
+          $("pane-screener").classList.toggle("hidden", isEval);
+          $("pane-evaluator").classList.toggle("hidden", !isEval);
+          $("screenerActionBox").classList.toggle("hidden", isEval);
+          $("evaluatorActionBox").classList.toggle("hidden", !isEval);
+          if (isEval) runEvaluate();
+        } else {
+          refreshDataHub();
+        }
       });
     });
 
@@ -640,21 +640,6 @@
     $("chkSt").onchange = (e) => { state.universe.exclude_st = e.target.checked; };
     $("minListedDays").oninput = (e) => { state.universe.min_listed_days = Number(e.target.value) || 0; };
 
-    $("modeFormBtn").onclick = () => {
-      state.mode = "form";
-      $("modeFormBtn").classList.add("active");
-      $("modeYamlBtn").classList.remove("active");
-      $("formConfigBox").classList.remove("hidden");
-      $("yamlConfigBox").classList.add("hidden");
-    };
-    $("modeYamlBtn").onclick = () => {
-      state.mode = "yaml";
-      $("modeYamlBtn").classList.add("active");
-      $("modeFormBtn").classList.remove("active");
-      $("yamlConfigBox").classList.remove("hidden");
-      $("formConfigBox").classList.add("hidden");
-    };
-
     function renderHitsTable() {
       const tbody = $("hitsTableBody");
       const raw = (state.screenResult && state.screenResult.hits) || [];
@@ -722,7 +707,6 @@
             params: state.params,
             universe: state.universe,
             target_date: state.targetDate || null,
-            yaml_override: state.mode === "yaml" ? $("yamlEditor").value : null,
           }),
         });
         state.screenResult = res;
@@ -741,24 +725,71 @@
     $("btnRunScreen").onclick = runScreen;
     $("targetDateSelect").onchange = (e) => { state.targetDate = e.target.value; };
 
+    function renderPresetOptions() {
+      $("presetSelect").innerHTML = state.presets
+        .map((p) => `<option value="${p.preset_name}">${p.name}</option>`)
+        .join("");
+      $("presetSelect").value = state.presetName;
+      const cur = state.presets.find((p) => p.preset_name === state.presetName);
+      const isBuiltin = !cur || cur.is_builtin !== false;
+      $("btnDeletePreset").disabled = isBuiltin;
+      $("btnDeletePreset").style.display = isBuiltin ? "none" : "inline-block";
+    }
+
     $("btnSavePreset").onclick = async () => {
       try {
-        const body = state.mode === "yaml"
-          ? { yaml_text: $("yamlEditor").value }
-          : { strategy_id: state.strategyId, universe: state.universe, params: state.params };
+        const body = { strategy_id: state.strategyId, universe: state.universe, params: state.params };
         const saved = await apiFetch(`/api/presets/${encodeURIComponent(state.presetName)}`, {
           method: "PUT", body: JSON.stringify(body),
         });
-        state.presets = state.presets.map((p) => p.preset_name === saved.preset_name ? saved : p);
+        const idx = state.presets.findIndex((p) => p.preset_name === saved.preset_name);
+        if (idx >= 0) state.presets[idx] = saved;
+        else state.presets.push(saved);
         state.params = JSON.parse(JSON.stringify(saved.params));
         state.universe = JSON.parse(JSON.stringify(saved.universe));
-        state.yamlText = saved.yaml_text;
-        $("yamlEditor").value = saved.yaml_text;
+        renderPresetOptions();
         renderDynamicParams();
         syncUniverseInputs();
-        showToast(`已保存预设 ${saved.preset_name}.yaml`);
+        showToast(`已保存预设「${saved.name}」`);
       } catch (e) {
         showToast("保存失败: " + e.message);
+      }
+    };
+
+    $("btnSaveAsPreset").onclick = async () => {
+      const displayName = (window.prompt("请输入新预设名称（如：双创倍量）", "") || "").trim();
+      if (!displayName) return;
+      const slug = `custom_${Date.now().toString(36)}`;
+      try {
+        const saved = await apiFetch(`/api/presets/${encodeURIComponent(slug)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            strategy_id: state.strategyId,
+            name: displayName,
+            universe: state.universe,
+            params: state.params,
+          }),
+        });
+        state.presets.push(saved);
+        applyPreset(saved.preset_name);
+        showToast(`已另存预设「${saved.name}」`);
+      } catch (e) {
+        showToast("另存失败: " + e.message);
+      }
+    };
+
+    $("btnDeletePreset").onclick = async () => {
+      const cur = state.presets.find((p) => p.preset_name === state.presetName);
+      if (!cur || cur.is_builtin) return;
+      try {
+        const res = await apiFetch(`/api/presets/${encodeURIComponent(state.presetName)}`, {
+          method: "DELETE",
+        });
+        state.presets = res.presets || [];
+        if (state.presets.length) applyPreset(state.presets[0].preset_name);
+        showToast(`已删除预设「${cur.name}」`);
+      } catch (e) {
+        showToast("删除失败: " + e.message);
       }
     };
 
@@ -1195,11 +1226,10 @@
       state.strategyId = p.strategy_id;
       state.params = JSON.parse(JSON.stringify(p.params));
       state.universe = JSON.parse(JSON.stringify(p.universe));
-      state.yamlText = p.yaml_text;
       $("strategySelect").value = p.strategy_id;
-      $("yamlEditor").value = p.yaml_text;
       const meta = state.strategies.find((s) => s.strategy_id === p.strategy_id);
       $("strategyDesc").textContent = meta ? meta.description : "";
+      renderPresetOptions();
       renderDynamicParams();
       syncUniverseInputs();
     }
@@ -1208,7 +1238,6 @@
       const [stData] = await Promise.all([apiFetch("/api/strategies"), refreshSummaryAndDates()]);
       state.strategies = stData.strategies;
       state.presets = stData.presets;
-      $("presetSelect").innerHTML = stData.presets.map((p) => `<option value="${p.preset_name}">${p.name}</option>`).join("");
       $("strategySelect").innerHTML = stData.strategies.map((s) => `<option value="${s.strategy_id}">${s.display_name}</option>`).join("");
       $("presetSelect").onchange = (e) => applyPreset(e.target.value);
       $("strategySelect").onchange = (e) => {

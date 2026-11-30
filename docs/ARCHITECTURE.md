@@ -13,7 +13,7 @@
 | **1. 监控时效** | 一期聚焦**盘后全市场日线（EOD）**批量选股 | 预留尾盘预估量截面接口与分钟线扩展能力 |
 | **2. 策略时序模型** | **「锚点事件日 `T` + 观察窗口 `T+k`」**通用模型（`T` 可为任意日或特定形态日） | 支持多锚点串联、多条件 `AND/OR` 组合与打分排序 |
 | **3. 数据源架构** | **多平台免注册聚合主备链**（腾讯/东财/BaoStock）+ 本地 **Seed 演示模拟器** | 标准 `DataProvider` 接口，可无缝插入 Tushare Pro / 本地通达信 `.day` / QMT 源 |
-| **4. 策略开发模式** | **Python 向量化算子插件 + YAML 预设配置双模驱动**（支持目录自动扫描发现） | 多人协作新增策略文件零冲突，前端自动根据 Pydantic Schema 渲染调参表单 |
+| **4. 策略开发模式** | **Python 向量化算子插件 + DuckDB 参数预设**（支持目录自动扫描发现） | 多人协作新增策略只需 1 个 `.py` 文件，前端自动根据 Pydantic `ParamModel` Schema 渲染调参表单 |
 | **5. 交付形态** | **Web 可视化看板 + CLI 命令行 + 历史信号后验评估闭环** | 预留飞书/企微/Webhook 盘后自动推送通道 |
 | **6. 前后端与部署** | `FastAPI` 独立服务 + 零构建内置看板 + 可选独立 `React/Vite/ECharts` SPA | 纯 REST 接口解耦；WSL2 支持 IPv4 + IPv6 双栈访问 |
 | **7. A股业务默认口径** | **全 A 股扫描（含双创/北交/ST/次新，仅默认剔除停牌）**；默认**原始成交手数**比值；支持**近 3 年渐进断点续传** | 板块、ST、上市天数、成交额/换手率、不复权/前复权均支持面板热切换 |
@@ -42,7 +42,7 @@ flowchart TB
 
     subgraph L4["L4 股票池与策略插件层 (universe / strategies)"]
         Universe["UniverseFilter (板块 / ST / 次新 / 停牌过滤)"]
-        Registry["自动发现注册表 + YAML 预设管理"]
+        Registry["自动发现注册表 + DuckDB 预设管理"]
         StratPlugins["策略插件 (volume_surge / shrink_surge / ...)"]
     end
 
@@ -122,7 +122,7 @@ sequenceDiagram
 
 ```mermaid
 flowchart LR
-    A["调参请求 (UI表单或YAML)"] --> B["ScreeningService.run_screen()"]
+    A["调参请求 (WebUI参数框)"] --> B["ScreeningService.run_screen()"]
     B --> C["MarketRepository.load_bars() (近200日历日切片)"]
     C --> D["UniverseFilter (匹配板块/ST/上市天数)"]
     D --> E["Strategy.scan_signals_df() (Polars向量化计算)"]
@@ -150,17 +150,14 @@ quant4me/
 ├── pyproject.toml                  # Python 包定义与依赖清单 (Polars, DuckDB, FastAPI, Pydantic, BaoStock 等)
 ├── README.md                       # 快速启动、WSL2/SSH 访问说明与文档索引
 ├── configs/
-│   ├── settings.yaml               # 全局配置 (data目录、同步并发数、默认年数、源优先级)
-│   └── strategies/                 # YAML 策略预设目录 (支持页面在线修改保存)
-│       ├── volume_surge.yaml       # 默认预设：T+1 放量>=2倍 OR T+2 放量>=3倍
-│       └── shrink_surge.yaml       # 示例预设：缩量锚点 + 倍量突破
+│   └── settings.yaml               # 全局配置 (data目录、同步并发数、默认年数、源优先级)
 ├── data/                           # 本地嵌入式数仓目录 (已加入 .gitignore)
 │   ├── meta/stocks.parquet         # 股票基础元数据
 │   ├── daily/bars.parquet          # 原始不复权日线 + adj_factor 复权因子
-│   └── quant4me.duckdb             # sync_state 同步水位线 & screen_history 选股记录
+│   └── quant4me.duckdb             # sync_state 同步水位线、screen_history 选股记录 & strategy_presets 预设表
 ├── docs/
 │   ├── ARCHITECTURE.md             # 本文档：完整架构设计方案 v1.0
-│   ├── STRATEGY_GUIDE.md           # 选股策略开发实战指南 (YAML + Python 插件用例)
+│   ├── STRATEGY_GUIDE.md           # 选股策略开发实战指南 (WebUI 预设 + Python 插件用例)
 │   └── ROADMAP.md                  # 后续开发方向与架构扩展指南
 ├── scripts/
 │   └── start.sh                    # WSL2 双栈一键启动脚本
@@ -187,7 +184,7 @@ quant4me/
 │   │   └── window.py               # 通用 AnchorFollowup (T 锚点 + T+k 窗口) 算子
 │   ├── strategies/
 │   │   ├── base.py                 # BaseStrategy 抽象基类 & Schema 导出
-│   │   ├── registry.py             # 基于 pkgutil 的策略自动发现注册表 & YAML 读写
+│   │   ├── registry.py             # 基于 pkgutil 的策略自动发现注册表 & DuckDB 预设读写
 │   │   ├── volume_surge.py         # 多窗口倍量选股策略插件
 │   │   └── shrink_surge.py         # 缩量锚点 + 倍量突破策略插件
 │   ├── evaluator/
@@ -198,7 +195,7 @@ quant4me/
 │   │   └── exporter.py             # UTF-8 BOM CSV & 通达信代码清单导出
 │   └── api/
 │       ├── app.py                  # FastAPI REST 服务 + 静态 SPA / 内置看板托管
-│       └── static/index.html       # 零构建自包含 Web 看板 (Canvas K线与双模配置)
+│       └── static/index.html       # 零构建自包含 Web 看板 (Canvas K线与共享参数面板)
 ├── tests/                          # 单元测试与全链路集成测试
 │   ├── test_universe.py
 │   ├── test_volume_surge.py
@@ -241,6 +238,7 @@ quant4me/
 
 - `sync_state(symbol PRIMARY KEY, min_date, max_date, bar_count, source, updated_at)`：记录每只股票的本地同步水位线，实现全市场渐进补数断点续传。
 - `screen_history(run_id PRIMARY KEY, created_at, strategy_id, target_date, hit_count, params_json)`：审计每次盘后选股执行的参数与命中规模。
+- `strategy_presets(preset_name PRIMARY KEY, strategy_id, name, description, universe_json, params_json, updated_at)`：存储内置自动初始化及用户在 WebUI 保存/另存的参数预设。
 
 ---
 

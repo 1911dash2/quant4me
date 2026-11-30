@@ -1,6 +1,6 @@
 # 选股策略开发实战指南 (Strategy Development Guide)
 
-`quant4me` 采用 **「YAML 参数预设 + Python 向量化算子插件」** 双模策略体系，兼顾日常快速调参与复杂形态自由研发。
+`quant4me` 采用 **「Python 向量化算子插件 + WebUI 参数预设（DuckDB 持久化）」** 策略体系，兼顾日常快速调参回测与复杂形态自由研发。
 
 ---
 
@@ -8,95 +8,18 @@
 
 | 场景需求 | 推荐模式 | 改动范围 |
 | :--- | :--- | :--- |
-| 调整放量倍数（如 2 倍改 2.5 倍）、调整 `T+k` 天数、切换量能口径（手数/成交额/换手率）、开关 ST/板块过滤、组合已有锚点约束 | **模式一：YAML 预设配置**（或直接 Web 界面调参保存） | 仅在 `configs/strategies/` 新增或修改 `.yaml` 文件，**零 Python 代码** |
-| 引入新的技术指标组合、全新K线形态（如首板涨停锚点+回调反包、均线多头排列、突破N日新高） | **模式二：Python 策略插件** | 在 `src/quant4me/strategies/` 新增一个 `.py` 文件，系统**自动发现注册**，无需改框架代码 |
+| 调整放量倍数（如 2 倍改 2.5 倍）、调整 `T+k` 天数、切换量能口径（手数/成交额/换手率）、开关 ST/板块过滤、组合已有锚点约束 | **模式一：WebUI 参数框调参 & 另存预设** | 直接在选股工作台或历史信号统计页调参、运行回测并点击「保存 / 另存」，**零代码**持久化到 DuckDB |
+| 引入新的技术指标组合、全新K线形态（如首板涨停锚点+回调反包、均线多头排列、突破N日新高） | **模式二：Python 策略插件** | 在 `src/quant4me/strategies/` 新增 1 个 `.py` 文件，系统**自动发现注册、自动初始化默认预设并渲染 WebUI 表单** |
 
 ---
 
-## 2. 模式一：零代码 YAML 预设配置（含实战用例）
+## 2. 模式一：WebUI 零代码调参与预设管理
 
-每一个 `.yaml` 文件放置在 `configs/strategies/` 目录下，即可自动出现在前端「策略与预设模板」下拉框与 CLI `--preset` 参数中。
+系统启动或调用 `/api/strategies` 时，会自动根据所有已注册 Python 策略的 `ParamModel` 与 `UniverseConfig` 在 DuckDB（`strategy_presets` 表）初始化默认预设：
 
-### 预设结构说明
-
-```yaml
-preset_name: my_preset          # 预设标识（建议与文件名一致）
-strategy_id: volume_surge       # 绑定的底层 Python 策略 ID
-name: 我的策略显示名称            # 前端下拉框展示名
-description: 策略用途简短说明
-universe:                       # 股票池前置过滤器
-  exclude_suspended: true       # 默认 true：剔除停牌/零量
-  exclude_st: false             # 默认 false：包含 ST/*ST
-  min_listed_days: 0            # 默认 0：包含次新股（如设 60 可剔除新股）
-  boards:                       # 扫描板块范围
-    - sh_main                   # 沪市主板 (60xxxx)
-    - sz_main                   # 深市主板 (00xxxx)
-    - chinext                   # 创业板 (300/301xxx)
-    - star                      # 科创板 (688/689xxx)
-    - bse                       # 北交所 (8/4/92xxxx)
-params:                         # 传给对应策略 ParamModel 的参数字典
-  ...
-```
-
-### 用例 A：默认全 A 股「T+1 放量 2 倍 OR T+2 放量 3 倍」
-
-文件位于 [configs/strategies/volume_surge.yaml](../configs/strategies/volume_surge.yaml)：
-
-```yaml
-preset_name: volume_surge
-strategy_id: volume_surge
-name: 多窗口倍量选股 (T+1 2倍 / T+2 3倍)
-universe:
-  exclude_suspended: true
-  exclude_st: false
-  min_listed_days: 0
-  boards: [sh_main, sz_main, chinext, star, bse]
-params:
-  metric: volume                # volume=原始成交手数, amount=成交额, turnover=换手率
-  combine_mode: or
-  rules:
-    - offset: 1
-      min_ratio: 2.0
-      enabled: true
-    - offset: 2
-      min_ratio: 3.0
-      enabled: true
-  anchor_enabled: false
-```
-
-### 用例 B：进阶变体「双创板缩量回踩锚点 + 次日 2.5 倍放量阳线」
-
-无需写任何 Python 代码，只需新建 `configs/strategies/chinext_shrink_surge.yaml`：
-
-```yaml
-preset_name: chinext_shrink_surge
-strategy_id: volume_surge
-name: 双创板缩量回踩 + 次日2.5倍放量阳线
-description: 仅扫描创业板与科创板（剔除次新与ST），要求锚点日 T 缩量至5日均量70%以内，次日放量2.5倍且上涨>=2%。
-universe:
-  exclude_suspended: true
-  exclude_st: true
-  min_listed_days: 60
-  boards: [chinext, star]
-params:
-  metric: amount                # 改用成交额对比（真金白银）
-  combine_mode: or
-  rules:
-    - offset: 1
-      min_ratio: 2.5
-      enabled: true
-  anchor_enabled: true          # 开启基准日 T 约束
-  anchor_max_vol_to_ma5: 0.7    # T日缩量 <= 0.7倍 5日均量
-  anchor_max_pct_chg: 1.5       # T日为小阴小阳或调整日
-  trigger_min_pct_chg: 2.0      # 触发日涨幅 >= 2%
-```
-
-保存后直接运行：
-
-```bash
-.venv/bin/quant4me screen --preset chinext_shrink_surge
-.venv/bin/quant4me evaluate --preset chinext_shrink_surge
-```
+1. 在「选股工作台」或「历史信号统计（回测）」左侧参数面板直接修改指标倍数、窗口偏移 `T+k`、板块过滤与 ST/次新股条件。
+2. 在回测页点击**「立即运行回测」**，无需切换页面即可对比不同参数的 `T+1 / T+3 / T+5 / T+10` 胜率与平均收益。
+3. 调优满意后点击**「保存」**覆盖当前预设，或点击**「另存」**生成新的自定义预设（可在 CLI 中通过 `--preset <preset_name>` 复用；自定义预设支持一键**「删除」**）。
 
 ---
 
@@ -225,29 +148,7 @@ class LimitUpSurgeStrategy(BaseStrategy):
         )
 ```
 
-#### 第 2 步：添加默认 YAML 预设 `configs/strategies/limit_up_surge.yaml`
-
-```yaml
-preset_name: limit_up_surge
-strategy_id: limit_up_surge
-name: 涨停锚点 + 二次放量反包
-description: 锚点日 T 涨幅 >= 9.5%，在 T+2 至 T+5 内出现 >= 1.5倍量且涨幅 >= 3%。
-universe:
-  exclude_suspended: true
-  exclude_st: true
-  min_listed_days: 30
-  boards: [sh_main, sz_main, chinext, star]
-params:
-  metric: volume
-  anchor_min_pct_chg: 9.5
-  min_offset_days: 2
-  max_offset_days: 5
-  min_surge_ratio: 1.5
-  trigger_min_pct_chg: 3.0
-  require_above_ma10: true
-```
-
-#### 第 3 步：编写单元测试 `tests/test_limit_up_surge.py`
+#### 第 2 步：编写单元测试 `tests/test_limit_up_surge.py`
 
 ```python
 import datetime as dt

@@ -9,7 +9,7 @@
 | 文档 | 内容说明 |
 | :--- | :--- |
 | [完整架构设计方案 (v1.0 定稿)](docs/ARCHITECTURE.md) | 7 项核心决策基线、六层单向依赖架构图、3 条核心业务数据流、工程目录全景与 DuckDB/Parquet 表结构字典 |
-| [选股策略开发实战指南](docs/STRATEGY_GUIDE.md) | YAML 零代码配置用例 + Python 向量化策略插件完整开发教程（含「涨停锚点+反包」端到端源码示例） |
+| [选股策略开发实战指南](docs/STRATEGY_GUIDE.md) | WebUI 参数预设调优 + Python 向量化策略插件完整开发教程（含「涨停锚点+反包」端到端源码示例） |
 | [后续开发方向与扩展指南](docs/ROADMAP.md) | L1~L6 扩展路线：盘中尾盘预估量、Tushare/QMT 接入、多策略组合打分、交易级回测与飞书/企微自动推送 |
 
 ## 快速启动
@@ -33,8 +33,8 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 
 ### 核心功能模块
 
-- **选股工作台**：支持「可视化调参 / YAML 配置」双模切换、全 A 股过滤池、导出通达信 `.txt` / `CSV`、点击结果弹出带 `[T 基准]` 与 `[T+k]` 标记的 K 线交互图。
-- **历史信号统计**：向量化回溯 `T+1 / T+3 / T+5 / T+10` 胜率与收益分布，点击历史信号可回看当时 K 线。
+- **选股工作台**：支持 WebUI 可视化参数框调参、预设另存与删除、全 A 股过滤池、导出通达信 `.txt` / `CSV`、点击结果弹出带 `[T 基准]` 与 `[T+k]` 标记的 K 线交互图。
+- **历史信号统计**：左侧共享参数框支持边调参边跑回测，向量化回溯 `T+1 / T+3 / T+5 / T+10` 胜率与收益分布，点击历史信号可回看当时 K 线。
 - **数据管理中心**：一键加载 3 年演示数据，或按股票代码 / 抽样 / 全市场断点续传渐进补数。
 
 ## 命令行工作流
@@ -60,7 +60,7 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 
 ```text
 quant4me/
-├── configs/               # 全局配置与 YAML 策略预设 (configs/strategies/*.yaml)
+├── configs/               # 全局配置文件 (configs/settings.yaml)
 ├── docs/ARCHITECTURE.md   # 分层架构与新增自定义策略指南
 ├── scripts/start.sh       # 一键启动脚本
 ├── src/quant4me/          # 核心分层包 (core / providers / storage / universe / factors / strategies / evaluator / pipelines / api)

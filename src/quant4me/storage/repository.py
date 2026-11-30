@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import os
 import threading
 from pathlib import Path
@@ -77,6 +78,19 @@ class MarketRepository:
                         target_date VARCHAR,
                         hit_count INTEGER,
                         params_json VARCHAR
+                    )
+                    """
+                )
+                con.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS strategy_presets (
+                        preset_name VARCHAR PRIMARY KEY,
+                        strategy_id VARCHAR,
+                        name VARCHAR,
+                        description VARCHAR,
+                        universe_json VARCHAR,
+                        params_json VARCHAR,
+                        updated_at VARCHAR
                     )
                     """
                 )
@@ -341,6 +355,91 @@ class MarketRepository:
                     """,
                     [run_id, now_iso, strategy_id, target_date, hit_count, params_json],
                 )
+
+    @staticmethod
+    def _row_to_preset_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+        preset_name, strategy_id, name, description, universe_json, params_json, updated_at = row
+        return {
+            "preset_name": preset_name,
+            "strategy_id": strategy_id,
+            "name": name,
+            "description": description or "",
+            "universe": json.loads(universe_json or "{}"),
+            "params": json.loads(params_json or "{}"),
+            "updated_at": updated_at or "",
+        }
+
+    def list_strategy_presets(self) -> list[dict[str, Any]]:
+        with self._lock:
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                rows = con.execute(
+                    """
+                    SELECT preset_name, strategy_id, name, description, universe_json, params_json, updated_at
+                    FROM strategy_presets
+                    ORDER BY preset_name
+                    """
+                ).fetchall()
+        return [self._row_to_preset_dict(r) for r in rows]
+
+    def get_strategy_preset(self, preset_name: str) -> dict[str, Any] | None:
+        with self._lock:
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                row = con.execute(
+                    """
+                    SELECT preset_name, strategy_id, name, description, universe_json, params_json, updated_at
+                    FROM strategy_presets
+                    WHERE preset_name = ?
+                    """,
+                    [preset_name],
+                ).fetchone()
+        return self._row_to_preset_dict(row) if row is not None else None
+
+    def upsert_strategy_preset(
+        self,
+        preset_name: str,
+        strategy_id: str,
+        name: str,
+        description: str,
+        universe: dict[str, Any],
+        params: dict[str, Any],
+    ) -> dict[str, Any]:
+        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+        universe_json = json.dumps(universe, ensure_ascii=False)
+        params_json = json.dumps(params, ensure_ascii=False)
+        with self._lock:
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                con.execute(
+                    """
+                    INSERT OR REPLACE INTO strategy_presets
+                    (preset_name, strategy_id, name, description, universe_json, params_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [preset_name, strategy_id, name, description, universe_json, params_json, now_iso],
+                )
+        return {
+            "preset_name": preset_name,
+            "strategy_id": strategy_id,
+            "name": name,
+            "description": description,
+            "universe": universe,
+            "params": params,
+            "updated_at": now_iso,
+        }
+
+    def delete_strategy_preset(self, preset_name: str) -> bool:
+        with self._lock:
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                exists = con.execute(
+                    "SELECT 1 FROM strategy_presets WHERE preset_name = ?",
+                    [preset_name],
+                ).fetchone()
+                if exists is None:
+                    return False
+                con.execute(
+                    "DELETE FROM strategy_presets WHERE preset_name = ?",
+                    [preset_name],
+                )
+                return True
 
     def get_stock_kline(
         self,

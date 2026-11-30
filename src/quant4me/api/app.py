@@ -13,7 +13,6 @@ from quant4me.config import (
     get_project_root,
     load_settings,
     resolve_data_dir,
-    resolve_strategies_dir,
 )
 from quant4me.core.models import SignalHit, UniverseConfig
 from quant4me.evaluator.signal_evaluator import SignalEvaluator
@@ -24,6 +23,7 @@ from quant4me.providers.base import DataProvider
 from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import (
+    delete_preset,
     list_strategies,
     load_preset,
     load_presets,
@@ -43,7 +43,6 @@ class ScreenRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     universe: dict[str, Any] = Field(default_factory=dict)
     target_date: str | None = None
-    yaml_override: str | None = None
 
 
 class EvaluateRequest(BaseModel):
@@ -55,7 +54,6 @@ class EvaluateRequest(BaseModel):
 
 
 class PresetSaveRequest(BaseModel):
-    yaml_text: str | None = None
     strategy_id: str | None = None
     name: str | None = None
     description: str | None = None
@@ -74,7 +72,6 @@ def create_app(
     root = project_root or get_project_root()
     settings = load_settings(root)
     data_dir = resolve_data_dir(settings, root)
-    strategies_dir = resolve_strategies_dir(settings, root)
 
     repo = MarketRepository(data_dir)
     sync_service = DataSyncService(
@@ -152,28 +149,36 @@ def create_app(
     async def get_strategies() -> dict[str, Any]:
         return {
             "strategies": list_strategies(),
-            "presets": load_presets(strategies_dir),
+            "presets": load_presets(repo),
         }
 
     @app.get("/api/presets/{preset_name}")
     async def get_preset(preset_name: str) -> dict[str, Any]:
         try:
-            return load_preset(strategies_dir, preset_name)
-        except FileNotFoundError as exc:
+            return load_preset(repo, preset_name)
+        except KeyError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.put("/api/presets/{preset_name}")
     async def put_preset(preset_name: str, req: PresetSaveRequest) -> dict[str, Any]:
         try:
-            if req.yaml_text is not None:
-                return save_preset(strategies_dir, preset_name, yaml_text=req.yaml_text)
             return save_preset(
-                strategies_dir,
+                repo,
                 preset_name,
-                payload=req.model_dump(exclude={"yaml_text"}, exclude_none=True),
+                payload=req.model_dump(exclude_none=True),
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=f"配置校验失败: {exc}") from exc
+
+    @app.delete("/api/presets/{preset_name}")
+    async def remove_preset(preset_name: str) -> dict[str, Any]:
+        try:
+            delete_preset(repo, preset_name)
+            return {"deleted": preset_name, "presets": load_presets(repo)}
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/screen")
     async def screen(req: ScreenRequest) -> dict[str, Any]:
@@ -183,7 +188,6 @@ def create_app(
                 params_dict=req.params,
                 universe_dict=req.universe,
                 target_date=req.target_date,
-                yaml_override=req.yaml_override,
             )
             return res.model_dump()
         except Exception as exc:

@@ -43,8 +43,9 @@ export const api = {
   savePreset: (
     presetName: string,
     body: {
-      yaml_text?: string;
       strategy_id?: string;
+      name?: string;
+      description?: string;
       universe?: UniverseConfig;
       params?: Record<string, any>;
     }
@@ -53,12 +54,16 @@ export const api = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  deletePreset: (presetName: string) =>
+    request<{ deleted: string; presets: StrategyPreset[] }>(
+      `/api/presets/${encodeURIComponent(presetName)}`,
+      { method: "DELETE" }
+    ),
   runScreen: (body: {
     strategy_id: string;
     params: Record<string, any>;
     universe: UniverseConfig;
     target_date?: string | null;
-    yaml_override?: string | null;
   }) =>
     request<ScreenResponse>("/api/screen", {
       method: "POST",

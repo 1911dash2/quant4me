@@ -1,28 +1,53 @@
 import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
-import { BarChart3, Play, CandlestickChart } from "lucide-react";
+import { BarChart3, CandlestickChart } from "lucide-react";
 import { api } from "../api/client";
 import {
   BOARD_LABELS,
   type EvaluateResponse,
   type HistoricalSignalRecord,
+  type StrategyMeta,
+  type StrategyPreset,
   type UniverseConfig,
 } from "../types";
+import { StrategyConfigPanel } from "../components/StrategyConfigPanel";
 import type { SelectedSignalFocus } from "../components/StockKlineModal";
 
 interface Props {
-  strategyId: string;
+  strategies: StrategyMeta[];
+  presets: StrategyPreset[];
+  selectedStrategyId: string;
+  selectedPresetName: string;
   strategyName: string;
   params: Record<string, any>;
   universe: UniverseConfig;
+  saving: boolean;
+  onSelectPreset: (name: string) => void;
+  onSelectStrategy: (id: string) => void;
+  onChangeParams: (next: Record<string, any>) => void;
+  onChangeUniverse: (next: UniverseConfig) => void;
+  onSavePreset: () => void;
+  onSaveAsPreset: (displayName: string) => void;
+  onDeletePreset: () => void;
   onInspectSignal: (sig: SelectedSignalFocus) => void;
 }
 
 export const EvaluatorPage: React.FC<Props> = ({
-  strategyId,
+  strategies,
+  presets,
+  selectedStrategyId,
+  selectedPresetName,
   strategyName,
   params,
   universe,
+  saving,
+  onSelectPreset,
+  onSelectStrategy,
+  onChangeParams,
+  onChangeUniverse,
+  onSavePreset,
+  onSaveAsPreset,
+  onDeletePreset,
   onInspectSignal,
 }) => {
   const [startDate, setStartDate] = useState("");
@@ -39,7 +64,7 @@ export const EvaluatorPage: React.FC<Props> = ({
     setError(null);
     try {
       const res = await api.runEvaluate({
-        strategy_id: strategyId,
+        strategy_id: selectedStrategyId,
         params,
         universe,
         start_date: startDate || null,
@@ -55,7 +80,7 @@ export const EvaluatorPage: React.FC<Props> = ({
 
   useEffect(() => {
     runEval();
-  }, [strategyId]);
+  }, [selectedStrategyId, selectedPresetName]);
 
   useEffect(() => {
     if (!result || !horizonChartRef.current) return;
@@ -175,47 +200,48 @@ export const EvaluatorPage: React.FC<Props> = ({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-800 bg-slate-900/90 p-4">
-        <div>
+    <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
+      <div className="lg:col-span-4 xl:col-span-3">
+        <StrategyConfigPanel
+          strategies={strategies}
+          presets={presets}
+          selectedStrategyId={selectedStrategyId}
+          selectedPresetName={selectedPresetName}
+          params={params}
+          universe={universe}
+          panelMode="evaluator"
+          evalStartDate={startDate}
+          evalEndDate={endDate}
+          running={loading}
+          saving={saving}
+          onSelectPreset={onSelectPreset}
+          onSelectStrategy={onSelectStrategy}
+          onChangeParams={onChangeParams}
+          onChangeUniverse={onChangeUniverse}
+          onChangeEvalStartDate={setStartDate}
+          onChangeEvalEndDate={setEndDate}
+          onRun={runEval}
+          onSavePreset={onSavePreset}
+          onSaveAsPreset={onSaveAsPreset}
+          onDeletePreset={onDeletePreset}
+        />
+      </div>
+
+      <div className="space-y-5 lg:col-span-8 xl:col-span-9">
+        <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-4">
           <h2 className="flex items-center gap-2 text-base font-bold text-white">
             <BarChart3 className="h-5 w-5 text-sky-400" /> 历史信号统计评估 — {strategyName}
           </h2>
           <p className="mt-0.5 text-xs text-slate-400">
-            复用当前选股工作台的参数与股票池配置，向量化回溯本地全历史区间，统计信号触发后 T+1 / T+3 / T+5 / T+10 收益分布。
+            直接调整左侧参数与股票池范围并点击“立即运行回测”，向量化回溯本地全历史区间，统计信号触发后 T+1 / T+3 / T+5 / T+10 收益分布。
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <input
-            type="date"
-            value={startDate}
-            onChange={(e) => setStartDate(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
-          />
-          <span className="text-slate-500">至</span>
-          <input
-            type="date"
-            value={endDate}
-            onChange={(e) => setEndDate(e.target.value)}
-            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-white"
-          />
-          <button
-            type="button"
-            disabled={loading}
-            onClick={runEval}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5" /> {loading ? "计算中..." : "运行统计"}
-          </button>
-        </div>
-      </div>
-
-      {error && (
-        <div className="rounded-lg border border-red-800 bg-red-950/50 px-4 py-2 text-xs text-red-300">
-          {error}
-        </div>
-      )}
+        {error && (
+          <div className="rounded-lg border border-red-800 bg-red-950/50 px-4 py-2 text-xs text-red-300">
+            {error}
+          </div>
+        )}
 
       {result && (
         <>
@@ -334,6 +360,7 @@ export const EvaluatorPage: React.FC<Props> = ({
           </div>
         </>
       )}
+      </div>
     </div>
   );
 };

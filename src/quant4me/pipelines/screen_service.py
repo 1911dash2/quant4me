@@ -7,7 +7,6 @@ import uuid
 from typing import Any
 
 import polars as pl
-import yaml
 
 from quant4me.core.models import ScreenResponse, SignalHit, UniverseConfig
 from quant4me.storage.repository import MarketRepository
@@ -31,20 +30,11 @@ class ScreeningService:
         params_dict: dict[str, Any] | None = None,
         universe_dict: dict[str, Any] | None = None,
         target_date: str | None = None,
-        yaml_override: str | None = None,
     ) -> ScreenResponse:
         t0 = time.perf_counter()
         eff_strategy_id = strategy_id
         eff_params_dict = params_dict or {}
         eff_universe_dict = universe_dict or {}
-
-        if yaml_override and yaml_override.strip():
-            parsed = yaml.safe_load(yaml_override) or {}
-            eff_strategy_id = parsed.get("strategy_id") or eff_strategy_id
-            if "params" in parsed and isinstance(parsed["params"], dict):
-                eff_params_dict = parsed["params"]
-            if "universe" in parsed and isinstance(parsed["universe"], dict):
-                eff_universe_dict = parsed["universe"]
 
         strategy_cls = get_strategy_cls(eff_strategy_id)
         strategy = strategy_cls()

@@ -11,7 +11,6 @@ from quant4me.config import (
     get_project_root,
     load_settings,
     resolve_data_dir,
-    resolve_strategies_dir,
 )
 from quant4me.core.models import UniverseConfig
 from quant4me.evaluator.signal_evaluator import SignalEvaluator
@@ -27,8 +26,7 @@ def _build_services():
     root = get_project_root()
     settings = load_settings(root)
     repo = MarketRepository(resolve_data_dir(settings, root))
-    strategies_dir = resolve_strategies_dir(settings, root)
-    return settings, repo, strategies_dir
+    return settings, repo
 
 
 def main() -> None:
@@ -62,7 +60,7 @@ def main() -> None:
     p_serve.add_argument("--port", type=int, default=8000)
 
     args = parser.parse_args()
-    settings, repo, strategies_dir = _build_services()
+    settings, repo = _build_services()
 
     if args.command == "seed":
         svc = DataSyncService(
@@ -94,7 +92,7 @@ def main() -> None:
         return
 
     if args.command == "screen":
-        preset = load_preset(strategies_dir, args.preset)
+        preset = load_preset(repo, args.preset)
         svc = ScreeningService(repo)
         res = svc.run_screen(
             strategy_id=preset["strategy_id"],
@@ -120,7 +118,7 @@ def main() -> None:
         return
 
     if args.command == "evaluate":
-        preset = load_preset(strategies_dir, args.preset)
+        preset = load_preset(repo, args.preset)
         ev = SignalEvaluator(repo)
         res = ev.evaluate(
             strategy_id=preset["strategy_id"],

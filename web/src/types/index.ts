@@ -27,7 +27,8 @@ export interface StrategyPreset {
   description: string;
   universe: UniverseConfig;
   params: Record<string, any>;
-  yaml_text: string;
+  is_builtin?: boolean;
+  updated_at?: string;
 }
 
 export interface SignalHit {
