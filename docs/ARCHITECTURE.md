@@ -12,11 +12,11 @@
 | :--- | :--- | :--- |
 | **1. 监控时效** | 一期聚焦**盘后全市场日线（EOD）**批量选股 | 预留尾盘预估量截面接口与分钟线扩展能力 |
 | **2. 策略时序模型** | **「锚点事件日 `T` + 观察窗口 `T+k`」**通用模型（`T` 可为任意日或特定形态日） | 支持多锚点串联、多条件 `AND/OR` 组合与打分排序 |
-| **3. 数据源架构** | **多平台免注册聚合主备链**（腾讯/东财/BaoStock）+ 本地 **Seed 演示模拟器** | 标准 `DataProvider` 接口，可无缝插入 Tushare Pro / 本地通达信 `.day` / QMT 源 |
+| **3. 数据源架构** | **多平台免注册聚合主备链**（东财/新浪/腾讯/BaoStock）+ 本地 **Seed 演示模拟器** | 标准 `DataProvider` 接口与依赖注入，支持 `provider_priority` 动态配置与无缝接入 Tushare / QMT |
 | **4. 策略开发模式** | **Python 向量化算子插件 + DuckDB 参数预设**（支持目录自动扫描发现） | 多人协作新增策略只需 1 个 `.py` 文件，前端自动根据 Pydantic `ParamModel` Schema 渲染调参表单 |
 | **5. 交付形态** | **Web 可视化看板 + CLI 命令行 + 历史信号后验评估闭环** | 预留飞书/企微/Webhook 盘后自动推送通道 |
 | **6. 前后端与部署** | `FastAPI` 独立服务 + 零构建内置看板 + 可选独立 `React/Vite/ECharts` SPA | 纯 REST 接口解耦；WSL2 支持 IPv4 + IPv6 双栈访问 |
-| **7. A股业务默认口径** | **全 A 股扫描（含双创/北交/ST/次新，仅默认剔除停牌）**；默认**原始成交手数**比值；支持**近 3 年渐进断点续传** | 板块、ST、上市天数、成交额/换手率、不复权/前复权均支持面板热切换 |
+| **7. A股业务默认口径** | **全 A 股扫描（含双创/北交/ST/次新，仅默认剔除停牌）**；默认**原始成交手数**比值；默认**最近 1 年（可选半年~5年/自定义区间）双向差量补数与断点续传** | 板块、ST、上市天数、成交额/换手率、不复权/前复权均支持面板热切换 |
 
 ---
 
@@ -34,7 +34,7 @@ flowchart TB
     end
 
     subgraph L5["L5 工作流编排与评估层 (pipelines / evaluator)"]
-        SyncSvc["DataSyncService (Seed / 指定代码 / 抽样 / 断点续传)"]
+        SyncSvc["DataSyncService (Seed / 指定代码 / 抽样 / 智能差量补齐 / 全市场续传)"]
         ScreenSvc["ScreeningService (单日截面扫描与运行记录)"]
         EvalSvc["SignalEvaluator (T+1/3/5/10 前瞻收益与胜率统计)"]
         Exporter["Exporter (BOM CSV / 通达信自选股 txt)"]
@@ -61,8 +61,8 @@ flowchart TB
     subgraph L1["L1 数据接入防腐层 (providers)"]
         Proto["DataProvider 抽象协议"]
         Seed["SeedDataProvider (内置3年演示数据)"]
-        Live["Tencent / Eastmoney / BaoStock 适配器"]
-        Chain["CompositeProvider (并发池与降级路由)"]
+        Live["Eastmoney / Sina / Tencent / BaoStock 适配器"]
+        Chain["CompositeProvider (依赖注入与优先级降级路由)"]
     end
 
     L1 --> L2
@@ -100,16 +100,17 @@ sequenceDiagram
     participant Repo as MarketRepository
     participant Disk as Parquet & DuckDB
 
-    User->>Sync: 触发同步 (seed / symbols / sample / progressive)
+    User->>Sync: 触发同步 (seed / symbols / sample / backfill / progressive)
     alt 演示模式 (seed)
         Sync->>Chain: 调用 SeedDataProvider 本地生成 36 只 × 3 年数据
-    else 真实行情模式 (并发池 + 分批 chunk=50)
+    else 真实行情模式 (并发池 + 分批 chunk=20 + 差量规划)
         Sync->>Chain: fetch_stock_list() / fetch_quotes_meta()
         Chain-->>Sync: 股票元数据 DataFrame
         Sync->>Repo: upsert_stocks() 原子落盘 stocks.parquet
-        loop 每批 50 只标的 (Semaphore 并发控制)
-            Sync->>Chain: fetch_daily_bars_with_source(symbol, 3年区间)
-            Note over Chain: 腾讯日K(含qfq推导adj_factor) -> 东财 -> BaoStock 降级
+        Sync->>Repo: 读取 sync_state (min_date/max_date) 计算每只标的缺失区间
+        loop 每批标的 (Semaphore 并发控制)
+            Sync->>Chain: fetch_daily_bars_with_source(symbol, 向前/向后缺失切片)
+            Note over Chain: 东财(含hfq推导adj_factor) -> 新浪 -> 腾讯 降级
             Chain-->>Sync: 标准原始日线 bars + 来源标识
             Sync->>Repo: upsert_daily_bars() 原子去重落盘 bars.parquet
             Repo->>Disk: 更新 DuckDB sync_state 水位线 (min_date/max_date)
@@ -169,11 +170,14 @@ quant4me/
 │   │   └── models.py               # 代码标准化、板块推断、UniverseConfig、SignalHit 等领域模型
 │   ├── providers/                  # L1 多源采集适配与自动降级链
 │   │   ├── base.py                 # DataProvider 抽象协议
+│   │   ├── http_client.py          # IPv4 绑定传输封装 (规避 WSL2 IPv6 超时)
+│   │   ├── validator.py            # 入库清洗与数据质量审计
 │   │   ├── seed.py                 # 36只典型A股×3年确定性演示数据源
-│   │   ├── tencent.py              # 腾讯日K与批量行情接口 (主力高速通道)
-│   │   ├── eastmoney.py            # 东财全A列表与日K(含换手率)
-│   │   ├── baostock_provider.py    # BaoStock 稳定历史兜底
-│   │   └── composite.py            # 主备路由聚合器
+│   │   ├── eastmoney.py            # 东财全A列表与日K(含换手率与hfq因子)
+│   │   ├── sina.py                 # 新浪财经日K适配器
+│   │   ├── tencent.py              # 腾讯日K与批量行情接口
+│   │   ├── baostock_provider.py    # BaoStock 稳定列表/历史兜底
+│   │   └── composite.py            # 主备路由聚合器 (支持注入与 priority 排序)
 │   ├── storage/
 │   │   └── repository.py           # DuckDB + Parquet 原子仓库、动态前复权、center_date 窗口K线查询
 │   ├── universe/

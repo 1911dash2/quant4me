@@ -14,6 +14,18 @@
 
 ## 快速启动
 
+首次克隆项目后，先创建 `.venv` 虚拟环境并安装依赖（推荐 `uv` 或 `python3 -m venv`）：
+
+```bash
+# 方式 A：使用 uv（推荐）
+uv venv --python 3.13 .venv
+uv pip install --python .venv/bin/python3 -e .
+
+# 方式 B：使用标准 python3 venv
+python3 -m venv .venv
+.venv/bin/pip install -e .
+```
+
 项目已内置零构建开箱即用的 Web 看板（无需启动任何外部数据库或先编译前端）：
 
 ```bash
@@ -23,6 +35,8 @@
 # 如需自定义端口或绑定地址：
 QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 ```
+
+> **跨机迁移提示**：本地数据全部存储在 `data/` 目录（`stocks.parquet`、`bars.parquet`、`quant4me.duckdb`）。在其他机器克隆后直接拷贝/挂载已有 `data/` 目录即可自动加载历史行情与策略预设；或使用下方智能补数自动拉取并补全缺口。
 
 ### WSL2 / 远程环境浏览器访问说明
 
@@ -35,7 +49,7 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 
 - **选股工作台**：支持 WebUI 可视化参数框调参、预设另存与删除、全 A 股过滤池、导出通达信 `.txt` / `CSV`、点击结果弹出带 `[T 基准]` 与 `[T+k]` 标记的 K 线交互图。
 - **历史信号统计**：左侧共享参数框支持边调参边跑回测，向量化回溯 `T+1 / T+3 / T+5 / T+10` 胜率与收益分布，点击历史信号可回看当时 K 线。
-- **数据管理中心**：一键加载 3 年演示数据，或按股票代码 / 抽样 / 全市场断点续传渐进补数。
+- **数据管理中心**：一键加载 3 年演示数据，支持手动触发**智能差量补数**（默认最近 1 年，可选半年/2年/3年/5年或自定义日期区间；先核对每只股票本地 `min_date` / `max_date`，自动向前补齐历史并按 `max_date` 仅拉取缺失增量），以及指定代码、抽样或全市场断点续传。
 
 ## 命令行工作流
 
@@ -43,9 +57,10 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 # 1. 初始化内置演示行情（36只典型A股 × 3年日线，含 T+1 放量2倍 / T+2 放量3倍 案例）
 .venv/bin/quant4me seed
 
-# 2. 同步指定真实A股或按已有水位线智能补数（默认最近 1 年，支持 --years 0.5/1/2/3/5 或自定义区间）
+# 2. 同步指定真实A股或按已有水位线智能补数（默认最近 1 年，支持 --years 0.5/1/2/3/5 或 --start-date/--end-date）
 .venv/bin/quant4me sync --symbols 000001,600519,300750,688981
 .venv/bin/quant4me sync --backfill --years 1
+.venv/bin/quant4me sync --backfill --start-date 2024-01-01 --end-date 2026-11-30
 .venv/bin/quant4me sync --progressive --years 3
 
 # 3. 执行选股并导出通达信自选股列表
