@@ -20,6 +20,7 @@ from quant4me.evaluator.signal_evaluator import SignalEvaluator
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
 from quant4me.pipelines.sync_service import DataSyncService
+from quant4me.providers.base import DataProvider
 from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import (
@@ -66,7 +67,10 @@ class ExportRequest(BaseModel):
     hits: list[SignalHit]
 
 
-def create_app(project_root: Path | None = None) -> FastAPI:
+def create_app(
+    project_root: Path | None = None,
+    provider: DataProvider | None = None,
+) -> FastAPI:
     root = project_root or get_project_root()
     settings = load_settings(root)
     data_dir = resolve_data_dir(settings, root)
@@ -77,6 +81,8 @@ def create_app(project_root: Path | None = None) -> FastAPI:
         repo=repo,
         concurrency=settings.sync.concurrency,
         chunk_size=settings.sync.chunk_size,
+        provider=provider,
+        provider_priority=settings.sync.provider_priority,
     )
     screen_service = ScreeningService(repo=repo)
     evaluator = SignalEvaluator(repo=repo)

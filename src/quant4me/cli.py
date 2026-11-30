@@ -65,13 +65,23 @@ def main() -> None:
     settings, repo, strategies_dir = _build_services()
 
     if args.command == "seed":
-        svc = DataSyncService(repo, concurrency=settings.sync.concurrency)
+        svc = DataSyncService(
+            repo,
+            concurrency=settings.sync.concurrency,
+            chunk_size=settings.sync.chunk_size,
+            provider_priority=settings.sync.provider_priority,
+        )
         st = asyncio.run(svc.load_seed_data(years=args.years))
         print(st.message)
         return
 
     if args.command == "sync":
-        svc = DataSyncService(repo, concurrency=settings.sync.concurrency)
+        svc = DataSyncService(
+            repo,
+            concurrency=settings.sync.concurrency,
+            chunk_size=settings.sync.chunk_size,
+            provider_priority=settings.sync.provider_priority,
+        )
         if args.symbols:
             codes = [c.strip() for c in args.symbols.split(",") if c.strip()]
             st = asyncio.run(svc.sync_symbols(codes, years=args.years))

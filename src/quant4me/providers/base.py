@@ -23,3 +23,17 @@ class DataProvider(ABC):
         end_date: dt.date,
     ) -> pl.DataFrame:
         """Return DataFrame conforming to BARS_SCHEMA."""
+
+    async def fetch_quotes_meta(self, symbols: list[str]) -> pl.DataFrame:
+        """Optional batch quote metadata lookup; defaults to empty DataFrame."""
+        return pl.DataFrame()
+
+    async def fetch_daily_bars_with_source(
+        self,
+        symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> tuple[pl.DataFrame, str]:
+        """Return (bars_df, source_name). Composite providers override to report hit source."""
+        df = await self.fetch_daily_bars(symbol, start_date, end_date)
+        return df, self.name

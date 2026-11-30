@@ -6,6 +6,7 @@ import datetime as dt
 import polars as pl
 
 from quant4me.core.models import SyncStatus, normalize_symbol
+from quant4me.providers.base import DataProvider
 from quant4me.providers.composite import CompositeProvider
 from quant4me.providers.seed import SeedDataProvider
 from quant4me.storage.repository import MarketRepository
@@ -19,11 +20,17 @@ class DataSyncService:
         repo: MarketRepository,
         concurrency: int = 10,
         chunk_size: int = 50,
+        provider: DataProvider | None = None,
+        seed_provider: DataProvider | None = None,
+        provider_priority: list[str] | None = None,
     ) -> None:
         self.repo = repo
         self.concurrency = concurrency
         self.chunk_size = chunk_size
-        self.provider = CompositeProvider()
+        self.provider: DataProvider = provider or CompositeProvider(
+            provider_priority=provider_priority
+        )
+        self._seed_provider = seed_provider
         self.status = SyncStatus()
         self._cancel_requested = False
         self._task: asyncio.Task | None = None
@@ -32,8 +39,8 @@ class DataSyncService:
         return self.status.model_copy()
 
     async def load_seed_data(self, years: int = 3) -> SyncStatus:
-        seed = SeedDataProvider()
-        end_date = seed.end_date
+        seed = self._seed_provider or SeedDataProvider()
+        end_date = getattr(seed, "end_date", dt.date.today())
         start_date = end_date - dt.timedelta(days=365 * years + 15)
 
         stocks_df = await seed.fetch_stock_list()
@@ -55,7 +62,7 @@ class DataSyncService:
             self.status.current_symbol = sym
 
         merged = pl.concat(frames, how="vertical")
-        inserted = self.repo.upsert_daily_bars(merged, source="seed")
+        inserted = self.repo.upsert_daily_bars(merged, source=seed.name)
         self.status = SyncStatus(
             running=False,
             mode="seed",

@@ -20,7 +20,7 @@ class SyncSettings(BaseModel):
     concurrency: int = 10
     chunk_size: int = 50
     provider_priority: list[str] = Field(
-        default_factory=lambda: ["tencent", "eastmoney", "baostock"]
+        default_factory=lambda: ["eastmoney", "sina", "tencent"]
     )
 
 
