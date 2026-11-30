@@ -361,6 +361,33 @@
         <div id="syncErrors" class="hidden" style="margin-top:8px;max-height:90px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px;font-family:monospace;font-size:11px;color:#fcd34d;"></div>
       </div>
 
+      <div class="card" style="margin-bottom:16px;">
+        <div class="row-between" style="gap:12px;flex-wrap:wrap;">
+          <div>
+            <div style="font-size:14px;font-weight:700;color:#fff;">补数时间窗口 &amp; 已有标的自动补齐</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;">
+              默认补齐执行日最近 1 年；先核对每只股票本地已有 min_date / max_date，向前补齐历史并按 max_date 仅拉取缺失增量。
+            </div>
+          </div>
+          <div class="row" style="flex-wrap:wrap;gap:8px;">
+            <select id="syncWindowSelect" style="width:170px;">
+              <option value="1" selected>最近 1 年（默认）</option>
+              <option value="0.5">最近半年</option>
+              <option value="2">最近 2 年</option>
+              <option value="3">最近 3 年</option>
+              <option value="5">最近 5 年</option>
+              <option value="custom">自定义日期区间</option>
+            </select>
+            <div id="syncCustomDates" class="row hidden" style="gap:6px;">
+              <input type="date" id="syncStartDate" style="width:136px;" />
+              <span style="color:var(--muted);">至</span>
+              <input type="date" id="syncEndDate" style="width:136px;" />
+            </div>
+            <button type="button" class="btn btn-primary" id="btnSyncBackfill">一键自动补齐已有股票缺口</button>
+          </div>
+        </div>
+      </div>
+
       <div class="cards-3">
         <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;gap:12px;">
           <div>
@@ -376,15 +403,13 @@
           <div>
             <div style="font-size:14px;font-weight:700;color:#fff;">2. 指定代码 / 小批量真实行情</div>
             <p style="font-size:12px;color:var(--muted);line-height:1.5;">
-              通过多源聚合通道并发拉取真实 A 股近 N 年日线与复权因子（用于真实看盘验证）。
+              按上方选定窗口并发拉取真实 A 股日线与复权因子，已覆盖区间自动跳过。
             </p>
             <label class="label">指定代码（逗号分隔）</label>
             <input type="text" id="syncSymbolsInput" value="000001,600519,300750,688981,002594,920799" />
             <div class="row" style="margin-top:8px;">
               <span style="font-size:11px;color:var(--muted);">抽样数:</span>
               <input type="number" id="syncSampleSize" value="30" min="5" max="300" style="width:72px;" />
-              <span style="font-size:11px;color:var(--muted);">年数:</span>
-              <input type="number" id="syncYears" value="3" min="1" max="5" style="width:60px;" />
             </div>
           </div>
           <div class="row">
@@ -397,7 +422,7 @@
           <div>
             <div style="font-size:14px;font-weight:700;color:#fff;">3. 全A股渐进式补数 (断点续传)</div>
             <p style="font-size:12px;color:var(--muted);line-height:1.6;">
-              后台分批同步全市场 5000+ 只股票日线，每批 50 只写入 DuckDB/Parquet 水位线。随时可点“暂停”，下次继续从未完成部分补齐。
+              后台分批同步全市场 5000+ 只股票（按上方时间窗口自动补齐 min_date/max_date 缺口）。随时可点“暂停”，下次从断点继续。
             </p>
           </div>
           <button type="button" class="btn btn-emerald" id="btnSyncProgressive">开始 / 继续全市场渐进补数</button>
@@ -976,8 +1001,13 @@
       }
     };
 
+    $("syncWindowSelect").onchange = () => {
+      $("syncCustomDates").classList.toggle("hidden", $("syncWindowSelect").value !== "custom");
+    };
+
     $("btnLoadSeed").onclick = async () => {
-      const y = Number($("syncYears").value) || 3;
+      const wVal = $("syncWindowSelect").value;
+      const y = wVal === "custom" ? 3 : Math.max(1, Math.round(Number(wVal) || 3));
       const st = await apiFetch(`/api/sync/seed?years=${y}`, { method: "POST" });
       renderSyncStatus(st);
       await refreshSummaryAndDates();
@@ -988,13 +1018,17 @@
     async function startSync(mode) {
       try {
         const syms = $("syncSymbolsInput").value.split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
+        const wVal = $("syncWindowSelect").value;
+        const isCustom = wVal === "custom";
         const st = await apiFetch("/api/sync/start", {
           method: "POST",
           body: JSON.stringify({
             mode,
             symbols: mode === "symbols" ? syms : [],
             sample_size: Number($("syncSampleSize").value) || 30,
-            years: Number($("syncYears").value) || 3,
+            years: isCustom ? 1.0 : (Number(wVal) || 1.0),
+            start_date: isCustom ? ($("syncStartDate").value || null) : null,
+            end_date: isCustom ? ($("syncEndDate").value || null) : null,
           }),
         });
         renderSyncStatus(st);
@@ -1003,6 +1037,7 @@
       }
     }
 
+    $("btnSyncBackfill").onclick = () => startSync("backfill");
     $("btnSyncSymbols").onclick = () => startSync("symbols");
     $("btnSyncSample").onclick = () => startSync("sample");
     $("btnSyncProgressive").onclick = () => startSync("progressive");

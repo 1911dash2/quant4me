@@ -32,10 +32,18 @@ from quant4me.strategies.registry import (
 
 
 class SyncStartRequest(BaseModel):
-    mode: Literal["symbols", "sample", "progressive"] = "sample"
+    mode: Literal["symbols", "sample", "backfill", "progressive"] = "backfill"
     symbols: list[str] = Field(default_factory=list)
     sample_size: int = Field(default=30, ge=1, le=500)
-    years: int = Field(default=3, ge=1, le=10)
+    years: float = Field(default=1.0, gt=0.0, le=10.0)
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+class BackfillRequest(BaseModel):
+    years: float = Field(default=1.0, gt=0.0, le=10.0)
+    start_date: str | None = None
+    end_date: str | None = None
 
 
 class ScreenRequest(BaseModel):
@@ -130,6 +138,24 @@ def create_app(
                 symbols=req.symbols,
                 sample_size=req.sample_size,
                 years=req.years,
+                start_date=req.start_date,
+                end_date=req.end_date,
+            )
+            return status.model_dump()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/sync/backfill")
+    async def sync_backfill(req: BackfillRequest | None = None) -> dict[str, Any]:
+        payload = req or BackfillRequest()
+        try:
+            status = await sync_service.start_background_sync(
+                mode="backfill",
+                years=payload.years,
+                start_date=payload.start_date,
+                end_date=payload.end_date,
             )
             return status.model_dump()
         except RuntimeError as exc:

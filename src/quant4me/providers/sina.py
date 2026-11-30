@@ -40,7 +40,7 @@ class SinaProvider(DataProvider):
             "symbol": sina_sym,
             "scale": "240",
             "ma": "no",
-            "datalen": "1000",
+            "datalen": "2500",
         }
         async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
             resp = await client.get(url, params=params)

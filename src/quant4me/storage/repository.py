@@ -295,10 +295,11 @@ class MarketRepository:
             return lf.sort(["symbol", "trade_date"]).collect()
 
     def get_synced_symbols(self) -> set[str]:
-        with self._lock:
-            with duckdb.connect(str(self.duckdb_path)) as con:
-                rows = con.execute("SELECT symbol FROM sync_state WHERE bar_count > 0").fetchall()
-            return {r[0] for r in rows}
+        return {
+            sym
+            for sym, info in self.get_sync_state_map().items()
+            if int(info.get("bar_count") or 0) > 0
+        }
 
     def get_sync_state_map(self) -> dict[str, dict[str, Any]]:
         with self._lock:
@@ -306,6 +307,41 @@ class MarketRepository:
                 rows = con.execute(
                     "SELECT symbol, min_date, max_date, bar_count, source, updated_at FROM sync_state"
                 ).fetchall()
+                if not rows and self.bars_path.exists():
+                    stats = (
+                        pl.scan_parquet(self.bars_path)
+                        .group_by("symbol")
+                        .agg(
+                            pl.col("trade_date").min().alias("min_date"),
+                            pl.col("trade_date").max().alias("max_date"),
+                            pl.len().cast(pl.Int32).alias("bar_count"),
+                        )
+                        .collect()
+                    )
+                    if not stats.is_empty():
+                        now_iso = dt.datetime.now().isoformat(timespec="seconds")
+                        seed_rows = [
+                            (
+                                r["symbol"],
+                                r["min_date"],
+                                r["max_date"],
+                                int(r["bar_count"]),
+                                "local",
+                                now_iso,
+                            )
+                            for r in stats.iter_rows(named=True)
+                        ]
+                        con.executemany(
+                            """
+                            INSERT OR REPLACE INTO sync_state
+                            (symbol, min_date, max_date, bar_count, source, updated_at)
+                            VALUES (?, ?, ?, ?, ?, ?)
+                            """,
+                            seed_rows,
+                        )
+                        rows = con.execute(
+                            "SELECT symbol, min_date, max_date, bar_count, source, updated_at FROM sync_state"
+                        ).fetchall()
             return {
                 r[0]: {
                     "min_date": str(r[1]) if r[1] else None,

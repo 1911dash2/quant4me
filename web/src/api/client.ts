@@ -100,12 +100,23 @@ export const api = {
   loadSeed: (years = 3) =>
     request<SyncStatus>(`/api/sync/seed?years=${years}`, { method: "POST" }),
   startSync: (body: {
-    mode: "symbols" | "sample" | "progressive";
+    mode: "symbols" | "sample" | "backfill" | "progressive";
     symbols?: string[];
     sample_size?: number;
     years?: number;
+    start_date?: string | null;
+    end_date?: string | null;
   }) =>
     request<SyncStatus>("/api/sync/start", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  startBackfill: (body: {
+    years?: number;
+    start_date?: string | null;
+    end_date?: string | null;
+  }) =>
+    request<SyncStatus>("/api/sync/backfill", {
       method: "POST",
       body: JSON.stringify(body),
     }),

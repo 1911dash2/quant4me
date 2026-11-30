@@ -101,7 +101,8 @@ class EastmoneyProvider(DataProvider):
             "klt": "101",
             "beg": start_date.strftime("%Y%m%d"),
             "end": end_date.strftime("%Y%m%d"),
-            "smplmt": "1000",
+            "smplmt": "10000",
+            "lmt": "10000",
         }
         async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
             resp = await client.get(url, params={**base_params, "fqt": "0"})

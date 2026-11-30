@@ -36,10 +36,14 @@ def main() -> None:
     p_seed = sub.add_parser("seed", help="初始化内置3年演示行情数据")
     p_seed.add_argument("--years", type=int, default=3)
 
-    p_sync = sub.add_parser("sync", help="同步真实A股行情数据")
+    p_sync = sub.add_parser("sync", help="同步真实A股行情数据与差量补齐")
     p_sync.add_argument("--symbols", type=str, default="", help="逗号分隔代码，如 000001,600519")
     p_sync.add_argument("--sample", type=int, default=0, help="拉取前 N 只A股")
-    p_sync.add_argument("--years", type=int, default=3)
+    p_sync.add_argument("--backfill", action="store_true", help="按已有标的 min_date/max_date 差量补齐缺口")
+    p_sync.add_argument("--progressive", action="store_true", help="全A股渐进式补数与差量补齐")
+    p_sync.add_argument("--years", type=float, default=None, help="回溯窗口年数（默认最近 1 年，如 0.5, 1, 2, 3, 5）")
+    p_sync.add_argument("--start-date", type=str, default=None, help="自定义起始日期 YYYY-MM-DD")
+    p_sync.add_argument("--end-date", type=str, default=None, help="自定义截止日期 YYYY-MM-DD")
 
     p_screen = sub.add_parser("screen", help="运行选股策略")
     p_screen.add_argument("--preset", type=str, default="volume_surge")
@@ -80,15 +84,41 @@ def main() -> None:
             chunk_size=settings.sync.chunk_size,
             provider_priority=settings.sync.provider_priority,
         )
+        eff_years = args.years if args.years is not None else settings.sync.default_years
         if args.symbols:
             codes = [c.strip() for c in args.symbols.split(",") if c.strip()]
-            st = asyncio.run(svc.sync_symbols(codes, years=args.years))
+            st = asyncio.run(
+                svc.sync_symbols(
+                    codes, years=eff_years, start_date=args.start_date, end_date=args.end_date
+                )
+            )
             print(st.message)
         elif args.sample > 0:
-            st = asyncio.run(svc.sync_sample(sample_size=args.sample, years=args.years))
+            st = asyncio.run(
+                svc.sync_sample(
+                    sample_size=args.sample,
+                    years=eff_years,
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                )
+            )
+            print(st.message)
+        elif args.progressive:
+            asyncio.run(
+                svc._run_progressive_sync(
+                    years=eff_years, start_date=args.start_date, end_date=args.end_date
+                )
+            )
+            print(svc.get_status().message)
+        elif args.backfill or repo.get_synced_symbols():
+            st = asyncio.run(
+                svc.sync_backfill(
+                    years=eff_years, start_date=args.start_date, end_date=args.end_date
+                )
+            )
             print(st.message)
         else:
-            print("请指定 --symbols 或 --sample N")
+            print("请指定 --symbols、--sample N、--backfill 或 --progressive")
         return
 
     if args.command == "screen":

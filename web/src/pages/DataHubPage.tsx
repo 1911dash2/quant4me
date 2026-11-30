@@ -13,7 +13,9 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
   const [quality, setQuality] = useState<StorageQuality | null>(null);
   const [symbolsInput, setSymbolsInput] = useState("000001,600519,300750,688981,002594,920799");
   const [sampleSize, setSampleSize] = useState(30);
-  const [years, setYears] = useState(3);
+  const [windowPreset, setWindowPreset] = useState("1");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
   const [busySeed, setBusySeed] = useState(false);
   const [busyClean, setBusyClean] = useState(false);
   const [errMsg, setErrMsg] = useState<string | null>(null);
@@ -46,11 +48,13 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
     return () => clearInterval(timer);
   }, [status?.running]);
 
+  const parsedYears = windowPreset === "custom" ? 1 : Number(windowPreset) || 1;
+
   const handleLoadSeed = async () => {
     setBusySeed(true);
     setErrMsg(null);
     try {
-      const st = await api.loadSeed(years);
+      const st = await api.loadSeed(Math.max(1, Math.round(parsedYears)));
       setStatus(st);
       onDataUpdated();
     } catch (err) {
@@ -60,7 +64,7 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
     }
   };
 
-  const handleStart = async (mode: "symbols" | "sample" | "progressive") => {
+  const handleStart = async (mode: "symbols" | "sample" | "backfill" | "progressive") => {
     setErrMsg(null);
     try {
       const symbols =
@@ -70,11 +74,14 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
               .map((s) => s.trim())
               .filter(Boolean)
           : [];
+      const isCustom = windowPreset === "custom";
       const st = await api.startSync({
         mode,
         symbols,
         sample_size: sampleSize,
-        years,
+        years: parsedYears,
+        start_date: isCustom ? startDate || null : null,
+        end_date: isCustom ? endDate || null : null,
       });
       setStatus(st);
     } catch (err) {
@@ -223,6 +230,55 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
         </div>
       )}
 
+      {/* Window Selector & Manual Smart Backfill */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-xs">
+        <div>
+          <div className="text-sm font-bold text-white">补数时间窗口 &amp; 已有标的自动补齐</div>
+          <div className="mt-0.5 text-[11px] text-slate-400">
+            默认补齐执行日最近 1 年；先核对每只股票本地 min_date / max_date，向前补齐历史并按 max_date 仅拉取缺失增量。
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <select
+            value={windowPreset}
+            onChange={(e) => setWindowPreset(e.target.value)}
+            className="rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+          >
+            <option value="1">最近 1 年（默认）</option>
+            <option value="0.5">最近半年</option>
+            <option value="2">最近 2 年</option>
+            <option value="3">最近 3 年</option>
+            <option value="5">最近 5 年</option>
+            <option value="custom">自定义日期区间</option>
+          </select>
+          {windowPreset === "custom" && (
+            <div className="flex items-center gap-1.5">
+              <input
+                type="date"
+                value={startDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+              />
+              <span className="text-slate-500">至</span>
+              <input
+                type="date"
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+              />
+            </div>
+          )}
+          <button
+            type="button"
+            disabled={status?.running}
+            onClick={() => handleStart("backfill")}
+            className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+          >
+            一键自动补齐已有股票缺口
+          </button>
+        </div>
+      </div>
+
       {/* 3 Progressive Data Actions */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
         <div className="flex flex-col justify-between rounded-xl border border-slate-800 bg-slate-900/90 p-5">
@@ -250,7 +306,7 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
               <DownloadCloud className="h-4 w-4 text-sky-400" /> 2. 指定代码 / 小批量真实行情
             </div>
             <p className="text-xs text-slate-400">
-              通过多源聚合通道并发拉取真实 A 股近 {years} 年日线与复权因子（几秒内完成验证）。
+              按上方选定窗口并发拉取真实 A 股日线与复权因子，已覆盖区间自动跳过。
             </p>
             <div>
               <label className="mb-1 block text-[11px] text-slate-400">指定股票代码（逗号分隔）</label>
@@ -270,15 +326,6 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
                 value={sampleSize}
                 onChange={(e) => setSampleSize(Number(e.target.value) || 30)}
                 className="w-20 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
-              />
-              <span className="text-slate-400">年数:</span>
-              <input
-                type="number"
-                min={1}
-                max={5}
-                value={years}
-                onChange={(e) => setYears(Number(e.target.value) || 3)}
-                className="w-14 rounded border border-slate-700 bg-slate-950 px-2 py-1 text-white"
               />
             </div>
           </div>
@@ -308,7 +355,7 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
               <Database className="h-4 w-4 text-emerald-400" /> 3. 全A股渐进式补数 (断点续传)
             </div>
             <p className="mt-2 text-xs leading-relaxed text-slate-400">
-              后台分批同步全市场 5000+ 只股票近 {years} 年日线，每批 50 只落盘写入 DuckDB/Parquet 水位线。随时可点“暂停”，下次自动跳过已同步标的继续补齐。
+              后台分批同步全市场 5000+ 只股票（按上方时间窗口自动补齐 min_date/max_date 缺口）。随时可点“暂停”，下次从断点继续。
             </p>
           </div>
           <button

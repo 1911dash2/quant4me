@@ -127,4 +127,7 @@ class CompositeProvider(DataProvider):
         if best_fallback is not None:
             return best_fallback
 
+        if not errors and not long_range and self.bar_providers:
+            return pl.DataFrame(), self.bar_providers[0].name
+
         raise RuntimeError(f"Failed fetching {symbol}: {'; '.join(errors) or 'no bars in range'}")

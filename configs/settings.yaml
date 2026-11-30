@@ -2,7 +2,7 @@ storage:
   data_dir: data
 
 sync:
-  default_years: 3
+  default_years: 1
   concurrency: 5
   chunk_size: 20
   provider_priority:

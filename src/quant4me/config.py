@@ -16,7 +16,7 @@ class StorageSettings(BaseModel):
 
 
 class SyncSettings(BaseModel):
-    default_years: int = 3
+    default_years: float = 1.0
     concurrency: int = 10
     chunk_size: int = 50
     provider_priority: list[str] = Field(

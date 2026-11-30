@@ -43,8 +43,10 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 # 1. 初始化内置演示行情（36只典型A股 × 3年日线，含 T+1 放量2倍 / T+2 放量3倍 案例）
 .venv/bin/quant4me seed
 
-# 2. 同步指定真实A股近3年日线
+# 2. 同步指定真实A股或按已有水位线智能补数（默认最近 1 年，支持 --years 0.5/1/2/3/5 或自定义区间）
 .venv/bin/quant4me sync --symbols 000001,600519,300750,688981
+.venv/bin/quant4me sync --backfill --years 1
+.venv/bin/quant4me sync --progressive --years 3
 
 # 3. 执行选股并导出通达信自选股列表
 .venv/bin/quant4me screen --preset volume_surge --export-tdx hits.txt
