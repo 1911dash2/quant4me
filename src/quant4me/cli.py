@@ -11,11 +11,13 @@ from quant4me.config import (
     get_project_root,
     load_settings,
     resolve_data_dir,
+    resolve_snapshot_url,
 )
 from quant4me.core.models import UniverseConfig
 from quant4me.evaluator.signal_evaluator import SignalEvaluator
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
+from quant4me.pipelines.snapshot_service import export_snapshot_archive
 from quant4me.pipelines.sync_service import DataSyncService
 from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository
@@ -62,6 +64,14 @@ def main() -> None:
 
     p_check = sub.add_parser("check-data", help="审计本地行情数据质量并可选清理演示/残缺数据")
     p_check.add_argument("--clean", action="store_true", help="清理模拟演示(seed)与截断残缺股票")
+
+    p_snap = sub.add_parser("snapshot", help="打包导出或导入历史基线行情快照 (.tar.gz)")
+    snap_sub = p_snap.add_subparsers(dest="snap_cmd", required=True)
+    p_snap_exp = snap_sub.add_parser("export", help="将本地清洗后的真实股票清单与日线打包导出")
+    p_snap_exp.add_argument("--output", type=str, default=None, help="自定义导出压缩包路径")
+    p_snap_imp = snap_sub.add_parser("import", help="从本地文件或 Release URL 导入历史基线快照")
+    p_snap_imp.add_argument("--file", type=str, default=None, help="本地 .tar.gz 快照路径")
+    p_snap_imp.add_argument("--url", type=str, default=None, help="远程快照包 URL")
 
     p_serve = sub.add_parser("serve", help="启动 Web 看板服务")
     p_serve.add_argument("--host", type=str, default="dual")
@@ -197,6 +207,30 @@ def main() -> None:
             f"| 涨跌幅偏差={report['pct_chg_anomalies']}"
         )
         print(f"来源分布: {report['source_breakdown']}")
+        return
+
+    if args.command == "snapshot":
+        if args.snap_cmd == "export":
+            out_path = Path(args.output) if args.output else None
+            info = export_snapshot_archive(repo, output_path=out_path)
+            print(
+                f"快照打包完成: {info['path']} | 体积={info['size_mb']} MB "
+                f"| 标的={info['synced_stocks']}只 | 日线={info['total_bars']}条 "
+                f"[{info['min_date']} ~ {info['max_date']}]"
+            )
+            return
+        svc = DataSyncService(
+            repo,
+            concurrency=settings.sync.concurrency,
+            chunk_size=settings.sync.chunk_size,
+            provider_priority=settings.sync.provider_priority,
+        )
+        if args.file:
+            st = asyncio.run(svc.import_snapshot(file_path=args.file))
+        else:
+            url = args.url or resolve_snapshot_url(settings)
+            st = asyncio.run(svc.import_snapshot(url=url))
+        print(st.message)
         return
 
     if args.command == "serve":

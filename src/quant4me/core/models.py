@@ -191,7 +191,7 @@ class EvaluateResponse(BaseModel):
 
 class SyncStatus(BaseModel):
     running: bool = False
-    mode: Literal["idle", "seed", "symbols", "sample", "backfill", "progressive"] = "idle"
+    mode: Literal["idle", "seed", "snapshot", "symbols", "sample", "backfill", "progressive"] = "idle"
     completed: int = 0
     total: int = 0
     current_symbol: str = ""

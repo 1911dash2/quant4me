@@ -37,7 +37,7 @@ python3 -m venv .venv
 QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 ```
 
-> **跨机迁移提示**：本地数据全部存储在 `data/` 目录（`stocks.parquet`、`bars.parquet`、`quant4me.duckdb`）。在其他机器克隆后直接拷贝/挂载已有 `data/` 目录即可自动加载历史行情与策略预设；或使用下方智能补数自动拉取并补全缺口。
+> **跨机迁移与免爬开箱即用**：本地数据全部存储在 `data/` 目录（不直接提交大体积二进制到 Git 仓库）。首次部署启动若检测到本地无行情，看板会自动优先读取 `data/snapshots/quant4me-data-snapshot.tar.gz` 或从 `configs/settings.yaml` 中配置的 Release `snapshot_url`（可用 `QUANT4ME_SNAPSHOT_URL` 覆盖）下载全市场基线快照；导入后在「数据中心」手动点一次「一键自动补齐已有股票缺口」即可补全最新几个交易日。
 
 ### WSL2 / 远程环境浏览器访问说明
 
@@ -70,7 +70,11 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 # 4. 统计历史信号胜率与 T+1/3/5/10 收益分布
 .venv/bin/quant4me evaluate --preset volume_surge
 
-# 5. 启动 Web 服务（默认 --host dual 同时监听 IPv4 与 IPv6）
+# 5. 打包导出 / 手动导入历史基线快照包（用于 GitHub Release 分发）
+.venv/bin/quant4me snapshot export
+.venv/bin/quant4me snapshot import --url https://github.com/1911dash2/quant4me/releases/latest/download/quant4me-data-snapshot.tar.gz
+
+# 6. 启动 Web 服务（默认 --host dual 同时监听 IPv4 与 IPv6）
 .venv/bin/quant4me serve --host dual --port 8000
 ```
 

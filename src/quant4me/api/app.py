@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Literal
 
@@ -13,11 +15,14 @@ from quant4me.config import (
     get_project_root,
     load_settings,
     resolve_data_dir,
+    resolve_snapshot_url,
+    should_auto_load_snapshot,
 )
 from quant4me.core.models import SignalHit, UniverseConfig
 from quant4me.evaluator.signal_evaluator import SignalEvaluator
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
+from quant4me.pipelines.snapshot_service import export_snapshot_archive
 from quant4me.pipelines.sync_service import DataSyncService
 from quant4me.providers.base import DataProvider
 from quant4me.providers.validator import audit_repository_quality
@@ -44,6 +49,10 @@ class BackfillRequest(BaseModel):
     years: float = Field(default=1.0, gt=0.0, le=10.0)
     start_date: str | None = None
     end_date: str | None = None
+
+
+class SnapshotImportRequest(BaseModel):
+    url: str | None = None
 
 
 class ScreenRequest(BaseModel):
@@ -109,7 +118,27 @@ def create_app(
     screen_service = ScreeningService(repo=repo)
     evaluator = SignalEvaluator(repo=repo)
 
-    app = FastAPI(title="quant4me A-Share Screener API", version="0.1.0")
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        if provider is None and should_auto_load_snapshot(settings):
+            summary = repo.get_storage_summary()
+            if summary["synced_stocks"] == 0:
+                local_snap = repo.default_snapshot_path()
+                snap_url = resolve_snapshot_url(settings)
+                try:
+                    if local_snap.exists():
+                        await sync_service.start_snapshot_import(
+                            file_path=local_snap, auto_startup=True
+                        )
+                    elif snap_url:
+                        await sync_service.start_snapshot_import(
+                            url=snap_url, auto_startup=True
+                        )
+                except Exception:
+                    pass
+        yield
+
+    app = FastAPI(title="quant4me A-Share Screener API", version="0.1.0", lifespan=_lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -187,6 +216,47 @@ def create_app(
     @app.get("/api/sync/status")
     async def sync_status() -> dict[str, Any]:
         return sync_service.get_status().model_dump()
+
+    @app.get("/api/sync/snapshot/info")
+    async def sync_snapshot_info() -> dict[str, Any]:
+        snap_path = repo.default_snapshot_path()
+        exists = snap_path.exists()
+        size_mb = round(snap_path.stat().st_size / (1024 * 1024), 2) if exists else 0.0
+        return {
+            "default_url": resolve_snapshot_url(settings),
+            "auto_load_on_startup": should_auto_load_snapshot(settings),
+            "local_snapshot_exists": exists,
+            "local_snapshot_path": str(snap_path),
+            "local_snapshot_mb": size_mb,
+        }
+
+    @app.post("/api/sync/snapshot/export")
+    async def sync_snapshot_export() -> dict[str, Any]:
+        try:
+            return await asyncio.to_thread(export_snapshot_archive, repo)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/sync/snapshot/import")
+    async def sync_snapshot_import(req: SnapshotImportRequest | None = None) -> dict[str, Any]:
+        payload = req or SnapshotImportRequest()
+        req_url = (payload.url or "").strip()
+        local_snap = repo.default_snapshot_path()
+        try:
+            if req_url:
+                status = await sync_service.start_snapshot_import(url=req_url)
+            elif local_snap.exists():
+                status = await sync_service.start_snapshot_import(file_path=local_snap)
+            else:
+                default_url = resolve_snapshot_url(settings)
+                if not default_url:
+                    raise HTTPException(status_code=400, detail="请提供快照包下载地址或先放置本地快照文件")
+                status = await sync_service.start_snapshot_import(url=default_url)
+            return status.model_dump()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/api/strategies")
     async def get_strategies() -> dict[str, Any]:

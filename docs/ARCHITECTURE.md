@@ -194,6 +194,7 @@ quant4me/
 │   ├── evaluator/
 │   │   └── signal_evaluator.py     # 历史信号回溯评估引擎
 │   ├── pipelines/
+│   │   ├── snapshot_service.py     # 全市场基线快照打包导出、安全校验导入与流式下载
 │   │   ├── sync_service.py         # 渐进式后台异步同步协调器
 │   │   ├── screen_service.py       # 盘后单日选股执行器
 │   │   └── exporter.py             # UTF-8 BOM CSV & 通达信代码清单导出

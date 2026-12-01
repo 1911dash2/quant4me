@@ -389,6 +389,25 @@
         <div id="syncErrors" class="hidden" style="margin-top:8px;max-height:90px;overflow:auto;background:var(--bg);padding:8px;border-radius:6px;font-family:monospace;font-size:11px;color:#fcd34d;"></div>
       </div>
 
+      <div class="card" id="snapshotCard" style="margin-bottom:16px;">
+        <div class="row-between" style="gap:12px;flex-wrap:wrap;margin-bottom:10px;">
+          <div>
+            <div style="font-size:14px;font-weight:700;color:#fff;">历史基线快照包 (GitHub Release 免爬分发 / 秒级导入)</div>
+            <div style="font-size:11px;color:var(--muted);margin-top:3px;" id="snapshotInfoText">
+              新部署启动检测到本地无数据时自动拉取快照（如需追平最新交易日，导入后手动点击下方差量补齐）。
+            </div>
+          </div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-emerald" id="btnImportSnapshot">从远程/本地快照导入</button>
+            <button type="button" class="btn" id="btnExportSnapshot">打包导出本地快照</button>
+          </div>
+        </div>
+        <div class="row" style="gap:8px;">
+          <span style="font-size:11px;color:var(--muted);white-space:nowrap;">快照地址:</span>
+          <input type="text" id="snapshotUrlInput" placeholder="GitHub Release 或对象存储 .tar.gz 下载链接" style="flex:1;font-family:monospace;font-size:11px;" />
+        </div>
+      </div>
+
       <div class="card" style="margin-bottom:16px;">
         <div class="row-between" style="gap:12px;flex-wrap:wrap;">
           <div>
@@ -1081,14 +1100,33 @@
             clearInterval(state.syncPoll);
             state.syncPoll = null;
             await refreshSummaryAndDates();
+            if (!state.screenResult && state.targetDate) {
+              await runScreen();
+            }
           }
         }, 1100);
       }
     }
 
+    async function refreshSnapshotInfo() {
+      try {
+        const info = await apiFetch("/api/sync/snapshot/info");
+        if (!$("snapshotUrlInput").value) {
+          $("snapshotUrlInput").value = info.default_url || "";
+        }
+        $("snapshotInfoText").textContent = info.local_snapshot_exists
+          ? `本地已存在快照包 (${info.local_snapshot_mb} MB)：${info.local_snapshot_path}；首次启动无数据时将自动优先导入。`
+          : `首次部署检测到本地无数据时，将自动从快照地址加载全市场历史包（自动导入开关：${info.auto_load_on_startup ? "开启" : "关闭"}）。`;
+      } catch {}
+    }
+
     async function refreshDataHub() {
       await refreshSummaryAndDates();
-      const [st, q] = await Promise.all([apiFetch("/api/sync/status"), apiFetch("/api/storage/quality")]);
+      const [st, q] = await Promise.all([
+        apiFetch("/api/sync/status"),
+        apiFetch("/api/storage/quality"),
+        refreshSnapshotInfo(),
+      ]);
       renderSyncStatus(st);
       const qBadge = q.is_clean
         ? '<span class="badge" style="background:rgba(34,197,94,0.18);color:#4ade80;">数据纯净</span>'
@@ -1147,6 +1185,31 @@
     $("btnSyncSymbols").onclick = () => startSync("symbols");
     $("btnSyncSample").onclick = () => startSync("sample");
     $("btnSyncProgressive").onclick = () => startSync("progressive");
+    $("btnExportSnapshot").onclick = async () => {
+      const btn = $("btnExportSnapshot");
+      btn.disabled = true; btn.textContent = "打包导出中...";
+      try {
+        const res = await apiFetch("/api/sync/snapshot/export", { method: "POST" });
+        await refreshSnapshotInfo();
+        showToast(`快照打包完成 (${res.size_mb} MB · ${res.synced_stocks} 只标的) -> ${res.path}`);
+      } catch (e) {
+        showToast("导出快照失败: " + e.message);
+      } finally {
+        btn.disabled = false; btn.textContent = "打包导出本地快照";
+      }
+    };
+    $("btnImportSnapshot").onclick = async () => {
+      try {
+        const url = ($("snapshotUrlInput").value || "").trim();
+        const st = await apiFetch("/api/sync/snapshot/import", {
+          method: "POST",
+          body: JSON.stringify({ url: url || null }),
+        });
+        renderSyncStatus(st);
+      } catch (e) {
+        showToast("启动快照导入失败: " + e.message);
+      }
+    };
     $("btnStopSync").onclick = async () => {
       const st = await apiFetch("/api/sync/stop", { method: "POST" });
       renderSyncStatus(st);
@@ -1479,7 +1542,11 @@
     }
 
     async function bootstrap() {
-      const [stData] = await Promise.all([apiFetch("/api/strategies"), refreshSummaryAndDates()]);
+      const [stData, syncSt] = await Promise.all([
+        apiFetch("/api/strategies"),
+        apiFetch("/api/sync/status").catch(() => null),
+        refreshSummaryAndDates(),
+      ]);
       state.strategies = stData.strategies;
       state.presets = stData.presets;
       $("strategySelect").innerHTML = stData.strategies.map((s) => `<option value="${s.strategy_id}">${s.display_name}</option>`).join("");
@@ -1494,6 +1561,7 @@
         renderDynamicParams();
       };
       if (stData.presets.length) applyPreset(stData.presets[0].preset_name);
+      if (syncSt && syncSt.running) renderSyncStatus(syncSt);
       if (state.targetDate) await runScreen();
       else renderHitsTable();
     }

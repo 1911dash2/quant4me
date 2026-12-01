@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+from pathlib import Path
 from typing import Any
 
 import polars as pl
 
 from quant4me.core.models import SyncStatus, normalize_symbol
+from quant4me.pipelines.snapshot_service import (
+    download_and_import_snapshot,
+    import_snapshot_archive,
+)
 from quant4me.providers.base import DataProvider
 from quant4me.providers.composite import CompositeProvider
 from quant4me.providers.seed import SeedDataProvider
@@ -402,6 +407,99 @@ class DataSyncService:
 
         self._task = asyncio.create_task(_runner())
         # Give event loop a tick so initial status reflects running state
+        await asyncio.sleep(0.05)
+        return self.get_status()
+
+    async def import_snapshot(
+        self,
+        url: str | None = None,
+        file_path: str | Path | None = None,
+        auto_startup: bool = False,
+    ) -> SyncStatus:
+        """Load baseline stocks + bars Parquet snapshot from local file or remote release URL."""
+        self.status = SyncStatus(
+            running=True,
+            mode="snapshot",
+            completed=0,
+            total=100,
+            message="正在加载历史基线数据包...",
+            errors=[],
+        )
+        try:
+            if file_path is not None:
+                res = await asyncio.to_thread(import_snapshot_archive, self.repo, Path(file_path))
+            elif url:
+                def _on_prog(done_b: int, total_b: int) -> None:
+                    self.status.completed = max(1, done_b // 1024)
+                    self.status.total = max(1, total_b // 1024) if total_b > 0 else 0
+                    done_mb = done_b / 1048576.0
+                    if total_b > 0:
+                        total_mb = total_b / 1048576.0
+                        self.status.message = (
+                            f"正在自动下载全市场历史基线快照 ({done_mb:.1f} / {total_mb:.1f} MB)..."
+                        )
+                    else:
+                        self.status.message = (
+                            f"正在自动下载全市场历史基线快照 ({done_mb:.1f} MB)..."
+                        )
+
+                res = await download_and_import_snapshot(self.repo, url, on_progress=_on_prog)
+            else:
+                raise ValueError("未指定快照路径或下载地址")
+
+            self.status = SyncStatus(
+                running=False,
+                mode="snapshot",
+                completed=res["synced_stocks"],
+                total=res["synced_stocks"],
+                current_symbol="",
+                message=(
+                    f"历史基线数据包加载完成：{res['synced_stocks']} 只标的，"
+                    f"共 {res['total_bars']} 条日线 [{res['min_date']} ~ {res['max_date']}]"
+                    "（如需追平最新交易日可点击差量补齐）。"
+                ),
+                errors=[],
+            )
+            return self.get_status()
+        except Exception as exc:
+            if auto_startup:
+                self.status = SyncStatus(
+                    running=False,
+                    mode="idle",
+                    completed=0,
+                    total=0,
+                    current_symbol="",
+                    message=(
+                        "本地暂无历史行情（未检测到已发布远程快照包，"
+                        "可在数据中心拉取真实行情或加载演示数据）"
+                    ),
+                    errors=[],
+                )
+                return self.get_status()
+            self.status.running = False
+            self.status.message = f"快照导入失败: {exc}"
+            self.status.errors.append(str(exc))
+            raise
+
+    async def start_snapshot_import(
+        self,
+        url: str | None = None,
+        file_path: str | Path | None = None,
+        auto_startup: bool = False,
+    ) -> SyncStatus:
+        if self._task and not self._task.done():
+            raise RuntimeError("已有同步任务正在运行，请等待完成或先停止当前任务")
+
+        async def _runner() -> None:
+            try:
+                await self.import_snapshot(url=url, file_path=file_path, auto_startup=auto_startup)
+            except Exception as exc:
+                self.status.running = False
+                self.status.message = f"快照导入失败: {exc}"
+                if str(exc) not in self.status.errors:
+                    self.status.errors.append(str(exc))
+
+        self._task = asyncio.create_task(_runner())
         await asyncio.sleep(0.05)
         return self.get_status()
 

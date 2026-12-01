@@ -3,8 +3,10 @@ storage:
 
 sync:
   default_years: 1
-  concurrency: 5
-  chunk_size: 20
+  concurrency: 14
+  chunk_size: 200
+  auto_load_snapshot_on_startup: true
+  snapshot_url: https://github.com/1911dash2/quant4me/releases/latest/download/quant4me-data-snapshot.tar.gz
   provider_priority:
     - eastmoney
     - sina

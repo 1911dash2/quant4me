@@ -586,6 +586,67 @@ class MarketRepository:
             )
         return {"stock": stock_info, "adjust": adjust, "bars": bars}
 
+    def default_snapshot_path(self) -> Path:
+        return self.data_dir / "snapshots" / "quant4me-data-snapshot.tar.gz"
+
+    def replace_snapshot_data(
+        self,
+        stocks_df: pl.DataFrame,
+        bars_df: pl.DataFrame,
+        source_map: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        """Atomically replace local stocks/bars Parquet and rebuild sync_state (preserving presets & history)."""
+        with self._lock:
+            norm_stocks = self._cast_stocks_df(stocks_df)
+            if not norm_stocks.is_empty():
+                norm_stocks = norm_stocks.unique(subset=["symbol"], keep="last").sort("symbol")
+                self._atomic_write_parquet(norm_stocks, self.stocks_path)
+
+            norm_bars = self._cast_bars_df(bars_df)
+            if not norm_bars.is_empty():
+                norm_bars = norm_bars.unique(
+                    subset=["symbol", "trade_date"], keep="last"
+                ).sort(["symbol", "trade_date"])
+                self._atomic_write_parquet(norm_bars, self.bars_path)
+
+                stats = (
+                    norm_bars.group_by("symbol")
+                    .agg(
+                        pl.col("trade_date").min().alias("min_date"),
+                        pl.col("trade_date").max().alias("max_date"),
+                        pl.len().cast(pl.Int32).alias("bar_count"),
+                    )
+                )
+                now_iso = dt.datetime.now().isoformat(timespec="seconds")
+                src_lookup = source_map or {}
+                rows = [
+                    (
+                        r["symbol"],
+                        r["min_date"],
+                        r["max_date"],
+                        int(r["bar_count"]),
+                        src_lookup.get(r["symbol"], "snapshot"),
+                        now_iso,
+                    )
+                    for r in stats.iter_rows(named=True)
+                ]
+            else:
+                rows = []
+
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                con.execute("DELETE FROM sync_state")
+                if rows:
+                    con.executemany(
+                        """
+                        INSERT INTO sync_state
+                        (symbol, min_date, max_date, bar_count, source, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        rows,
+                    )
+
+        return self.get_storage_summary()
+
     def get_storage_summary(self) -> dict[str, Any]:
         stocks_df = self.load_stocks()
         total_meta_stocks = stocks_df.height

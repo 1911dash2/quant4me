@@ -1,10 +1,16 @@
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from typing import Any
 
 import yaml
 from pydantic import BaseModel, Field
+
+DEFAULT_SNAPSHOT_URL = (
+    "https://github.com/1911dash2/quant4me/releases/latest/download/"
+    "quant4me-data-snapshot.tar.gz"
+)
 
 
 def get_project_root() -> Path:
@@ -17,8 +23,10 @@ class StorageSettings(BaseModel):
 
 class SyncSettings(BaseModel):
     default_years: float = 1.0
-    concurrency: int = 10
-    chunk_size: int = 50
+    concurrency: int = 14
+    chunk_size: int = 200
+    auto_load_snapshot_on_startup: bool = False
+    snapshot_url: str = DEFAULT_SNAPSHOT_URL
     provider_priority: list[str] = Field(
         default_factory=lambda: ["eastmoney", "sina", "tencent"]
     )
@@ -46,3 +54,15 @@ def resolve_data_dir(settings: AppSettings, project_root: Path | None = None) ->
     if p.is_absolute():
         return p
     return (root / p).resolve()
+
+
+def resolve_snapshot_url(settings: AppSettings) -> str:
+    env_url = os.environ.get("QUANT4ME_SNAPSHOT_URL", "").strip()
+    return env_url or settings.sync.snapshot_url.strip()
+
+
+def should_auto_load_snapshot(settings: AppSettings) -> bool:
+    if "QUANT4ME_AUTO_SNAPSHOT" in os.environ:
+        val = os.environ["QUANT4ME_AUTO_SNAPSHOT"].strip().lower()
+        return val in {"1", "true", "yes", "on"}
+    return bool(settings.sync.auto_load_snapshot_on_startup)
