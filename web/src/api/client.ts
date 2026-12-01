@@ -1,8 +1,12 @@
 import type {
+  CommoditiesOverviewResponse,
+  CommoditySeriesResponse,
+  CommoditySyncStatus,
   EvaluateResponse,
   KlineResponse,
   ScreenResponse,
   SignalHit,
+  StockCommoditiesResponse,
   StockSignalsKlineResponse,
   StorageQuality,
   StorageSummary,
@@ -166,4 +170,50 @@ export const api = {
     a.click();
     URL.revokeObjectURL(url);
   },
+  getCommoditiesOverview: (params?: {
+    category?: string;
+    signal?: string;
+    search?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.category && params.category !== "全部") q.set("category", params.category);
+    if (params?.signal && params.signal !== "全部") q.set("signal", params.signal);
+    if (params?.search) q.set("search", params.search);
+    const qs = q.toString();
+    return request<CommoditiesOverviewResponse>(
+      `/api/commodities/overview${qs ? `?${qs}` : ""}`
+    );
+  },
+  getCommoditySeries: (symbol: string, limit = 250) =>
+    request<CommoditySeriesResponse>(
+      `/api/commodities/${encodeURIComponent(symbol)}/series?limit=${limit}`
+    ),
+  getStockCommodities: (symbol: string, limit = 60) =>
+    request<StockCommoditiesResponse>(
+      `/api/stocks/${encodeURIComponent(symbol)}/commodities?limit=${limit}`
+    ),
+  startCommoditySync: (body: {
+    mode: "seed" | "all" | "symbols";
+    symbols?: string[];
+    years?: number;
+  }) =>
+    request<CommoditySyncStatus>("/api/commodities/sync", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getCommoditySyncStatus: () => request<CommoditySyncStatus>("/api/commodities/sync/status"),
+  importCommodityCsv: (body: {
+    filename: string;
+    content_text: string;
+    symbol?: string | null;
+  }) =>
+    request<{
+      imported_rows: number;
+      symbols: string[];
+      new_commodities: number;
+      filename: string;
+    }>("/api/commodities/import-csv", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 };

@@ -193,3 +193,133 @@ export const BOARD_LABELS: Record<string, string> = {
   bse: "北交所",
   other: "其他",
 };
+
+export interface CommoditySummary {
+  total_meta_commodities: number;
+  synced_commodities: number;
+  total_bars: number;
+  min_date: string | null;
+  max_date: string | null;
+  bars_file_mb: number;
+  spread_count: number;
+  mapping_count: number;
+}
+
+export interface CommodityRadarItem {
+  symbol: string;
+  code: string;
+  name: string;
+  category: string;
+  asset_type: "spot" | "future" | "index" | "spread";
+  unit: string;
+  latest_date: string | null;
+  latest_price: number | null;
+  ref_futures_price: number | null;
+  basis: number | null;
+  basis_rate: number | null;
+  pct_1d: number | null;
+  pct_5d: number | null;
+  pct_20d: number | null;
+  pct_60d: number | null;
+  pctile_1y: number | null;
+  pctile_3y: number | null;
+  streak_days: number;
+  high_60d: number | null;
+  low_60d: number | null;
+  bar_count: number;
+  signals: string[];
+  linked_stock_count: number;
+  source: string;
+  description: string;
+}
+
+export interface CommoditiesOverviewResponse {
+  summary: CommoditySummary;
+  categories: string[];
+  available_signals: string[];
+  items: CommodityRadarItem[];
+}
+
+export interface CommoditySeriesBar {
+  trade_date: string;
+  price: number;
+  ref_futures_price: number | null;
+  basis: number | null;
+  basis_rate: number | null;
+  pct_chg: number;
+  source: string;
+}
+
+export interface CommodityStockLink {
+  commodity_symbol: string;
+  stock_symbol: string;
+  stock_name: string;
+  role: "product" | "raw_material";
+  direction: "positive" | "cost";
+  weight: number;
+  note: string;
+}
+
+export interface CommoditySeriesResponse {
+  commodity: {
+    symbol: string;
+    code: string;
+    name: string;
+    category: string;
+    asset_type: string;
+    unit: string;
+    description: string;
+  };
+  percentiles: {
+    p20: number | null;
+    p50: number | null;
+    p80: number | null;
+  };
+  bars: CommoditySeriesBar[];
+  linked_stocks: CommodityStockLink[];
+}
+
+export interface StockLinkedCommodity {
+  commodity_symbol: string;
+  name: string;
+  category: string;
+  unit: string;
+  role: "product" | "raw_material";
+  direction: "positive" | "cost";
+  weight: number;
+  note: string;
+  latest_date: string | null;
+  latest_price: number | null;
+  pct_5d: number | null;
+  pct_20d: number | null;
+  pctile_1y: number | null;
+  pctile_3y: number | null;
+  signals: string[];
+  series: { trade_date: string; price: number; pct_chg: number }[];
+}
+
+export interface StockCommoditiesResponse {
+  stock_symbol: string;
+  commodities: StockLinkedCommodity[];
+}
+
+export interface CommoditySyncStatus {
+  running: boolean;
+  mode: string;
+  completed: number;
+  total: number;
+  current_symbol: string;
+  message: string;
+  errors: string[];
+}
+
+export interface SpreadRecipe {
+  symbol: string;
+  name: string;
+  category: string;
+  unit: string;
+  legs: { symbol: string; coef: number }[];
+  constant_offset: number;
+  max_stale_days: number;
+  description: string;
+}

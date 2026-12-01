@@ -4,6 +4,7 @@ import { X, Loader2 } from "lucide-react";
 import { api } from "../api/client";
 import type {
   HistoricalSignalRecord,
+  StockLinkedCommodity,
   StockSignalsKlineResponse,
   UniverseConfig,
 } from "../types";
@@ -44,6 +45,7 @@ export const StockKlineModal: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [klineData, setKlineData] = useState<StockSignalsKlineResponse | null>(null);
+  const [linkedCommodities, setLinkedCommodities] = useState<StockLinkedCommodity[]>([]);
 
   useEffect(() => {
     setFocused(signal);
@@ -97,9 +99,16 @@ export const StockKlineModal: React.FC<Props> = ({
   };
 
   useEffect(() => {
-    if (!signal) return;
+    if (!signal) {
+      setLinkedCommodities([]);
+      return;
+    }
     const initialMode = signal.centerDate ? "focus" : rangeMode;
     fetchSignalsKline(signal, initialMode, adjust);
+    api
+      .getStockCommodities(signal.symbol, 60)
+      .then((res) => setLinkedCommodities(res.commodities || []))
+      .catch(() => setLinkedCommodities([]));
   }, [signal, adjust]);
 
   useEffect(() => {
@@ -131,7 +140,7 @@ export const StockKlineModal: React.FC<Props> = ({
       const tBar = barByDate.get(s.trade_date);
       const aBar = barByDate.get(s.anchor_date);
       const isFocused = s.trade_date === focused.triggerDate;
-      if (aBar) {
+      if (aBar && s.volume_ratio > 0) {
         priceMarkers.push({
           name: isFocused ? "基准日T" : "历史基准日T",
           coord: [aBar.trade_date, aBar.high],
@@ -146,20 +155,24 @@ export const StockKlineModal: React.FC<Props> = ({
         priceMarkers.push({
           name: isFocused ? "触发日" : "历史异动",
           coord: [tBar.trade_date, tBar.high],
-          value: isFocused ? `T+${s.offset_days}` : `${s.volume_ratio.toFixed(1)}x`,
+          value: s.volume_ratio > 0
+            ? (isFocused ? `T+${s.offset_days}` : `${s.volume_ratio.toFixed(1)}x`)
+            : "共振",
           symbolSize: isFocused ? 46 : 30,
           itemStyle: { color: isFocused ? "#ef4444" : "#f97316" },
           symbolOffset: [0, isFocused ? -14 : -10],
           label: { color: "#ffffff", fontWeight: "bold", fontSize: isFocused ? 11 : 9 },
         });
-        volMarkers.push({
-          name: isFocused ? "触发放量" : "历史放量",
-          coord: [tBar.trade_date, tBar.volume],
-          value: `${s.volume_ratio.toFixed(1)}x`,
-          symbolSize: isFocused ? 40 : 28,
-          itemStyle: { color: isFocused ? "#ef4444" : "#f97316" },
-          label: { color: "#ffffff", fontWeight: "bold", fontSize: isFocused ? 11 : 9 },
-        });
+        if (s.volume_ratio > 0) {
+          volMarkers.push({
+            name: isFocused ? "触发放量" : "历史放量",
+            coord: [tBar.trade_date, tBar.volume],
+            value: `${s.volume_ratio.toFixed(1)}x`,
+            symbolSize: isFocused ? 40 : 28,
+            itemStyle: { color: isFocused ? "#ef4444" : "#f97316" },
+            label: { color: "#ffffff", fontWeight: "bold", fontSize: isFocused ? 11 : 9 },
+          });
+        }
       }
     });
 
@@ -449,7 +462,9 @@ export const StockKlineModal: React.FC<Props> = ({
                       : "border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
                   }`}
                 >
-                  {s.trade_date} · T+{s.offset_days} {s.volume_ratio.toFixed(1)}x
+                  {s.volume_ratio > 0
+                    ? `${s.trade_date} · T+${s.offset_days} ${s.volume_ratio.toFixed(1)}x`
+                    : `${s.trade_date} · 共振`}
                 </button>
               );
             })
@@ -470,6 +485,70 @@ export const StockKlineModal: React.FC<Props> = ({
             <div ref={chartRef} className="h-full w-full" />
           )}
         </div>
+
+        {linkedCommodities.length > 0 && (
+          <div className="border-t border-slate-800 bg-slate-950/70 px-5 py-3">
+            <div className="mb-2 text-xs font-semibold text-slate-300">
+              产业链关联化工/大宗品景气走势
+            </div>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+              {linkedCommodities.map((c) => {
+                const pts = c.series.map((p) => p.price);
+                let polyline = "";
+                if (pts.length >= 2) {
+                  const mn = Math.min(...pts);
+                  const mx = Math.max(...pts);
+                  const span = Math.max(1e-6, mx - mn);
+                  polyline = pts
+                    .map((v, idx) => {
+                      const px = (idx / (pts.length - 1)) * 180;
+                      const py = 32 - ((v - mn) / span) * 26;
+                      return `${px.toFixed(1)},${py.toFixed(1)}`;
+                    })
+                    .join(" ");
+                }
+                const isUp = (c.pct_20d ?? 0) >= 0;
+                return (
+                  <div
+                    key={c.commodity_symbol}
+                    className="rounded-lg border border-slate-800 bg-slate-900 px-3 py-2"
+                  >
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-semibold text-white">{c.name}</span>
+                      <span className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300">
+                        {c.role === "raw_material" ? "核心原料(成本)" : "主营产品"}
+                      </span>
+                    </div>
+                    <div className="mt-1 flex items-center justify-between font-mono text-[11px]">
+                      <span className="text-slate-300">
+                        {c.latest_price ?? "-"} {c.unit}
+                      </span>
+                      <span className={isUp ? "text-red-400" : "text-emerald-400"}>
+                        20D {c.pct_20d === null ? "-" : `${c.pct_20d > 0 ? "+" : ""}${c.pct_20d.toFixed(1)}%`} · 分位 {c.pctile_1y ?? "-"}%
+                      </span>
+                    </div>
+                    {polyline && (
+                      <svg
+                        width="100%"
+                        height="36"
+                        viewBox="0 0 180 36"
+                        preserveAspectRatio="none"
+                        className="mt-1"
+                      >
+                        <polyline
+                          fill="none"
+                          stroke={isUp ? "#ef4444" : "#22c55e"}
+                          strokeWidth="1.8"
+                          points={polyline}
+                        />
+                      </svg>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

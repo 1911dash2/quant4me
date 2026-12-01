@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from pydantic import BaseModel, Field
@@ -118,12 +120,12 @@ class SignalHit(BaseModel):
     amount: float
     turnover: float
     strategy_id: str
-    matched_rule: str
-    anchor_date: str
-    offset_days: int
-    anchor_volume: float
-    trigger_volume: float
-    volume_ratio: float
+    matched_rule: str = ""
+    anchor_date: str = ""
+    offset_days: int = 0
+    anchor_volume: float = 0.0
+    trigger_volume: float = 0.0
+    volume_ratio: float = 0.0
     extra: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -163,12 +165,12 @@ class HistoricalSignalRecord(BaseModel):
     name: str
     board: str
     trade_date: str
-    anchor_date: str
-    offset_days: int
-    matched_rule: str
+    anchor_date: str = ""
+    offset_days: int = 0
+    matched_rule: str = ""
     close: float
     pct_chg: float
-    volume_ratio: float
+    volume_ratio: float = 0.0
     anchor_volume: float = 0.0
     trigger_volume: float = 0.0
     fwd_ret_1: float | None = None
@@ -192,6 +194,86 @@ class EvaluateResponse(BaseModel):
 class SyncStatus(BaseModel):
     running: bool = False
     mode: Literal["idle", "seed", "snapshot", "symbols", "sample", "backfill", "progressive"] = "idle"
+    completed: int = 0
+    total: int = 0
+    current_symbol: str = ""
+    message: str = "就绪"
+    errors: list[str] = Field(default_factory=list)
+
+
+_COMMODITY_SYM_RE = re.compile(r"^[A-Z0-9_.]+$")
+
+
+def normalize_commodity_symbol(raw: str, default_sector: str = "CHEM", default_kind: str = "SPOT") -> str:
+    """Normalize commodity identifier to {SECTOR}.{CODE}.{KIND}, e.g. CHEM.PTA.SPOT."""
+    cleaned = (raw or "").strip().upper().replace("-", "_")
+    if not cleaned:
+        raise ValueError("Empty commodity symbol")
+    if not _COMMODITY_SYM_RE.match(cleaned):
+        raise ValueError(f"Invalid commodity symbol characters: {raw}")
+    parts = [p for p in cleaned.split(".") if p]
+    if not parts:
+        raise ValueError(f"Invalid commodity symbol: {raw}")
+    if len(parts) == 1:
+        return f"{default_sector}.{parts[0]}.{default_kind}"
+    if len(parts) == 2:
+        return f"{parts[0]}.{parts[1]}.{default_kind}"
+    return ".".join(parts[:3])
+
+
+class CommodityMeta(BaseModel):
+    symbol: str
+    code: str = ""
+    name: str
+    category: str = "化工"
+    asset_type: Literal["spot", "future", "index", "spread"] = "spot"
+    unit: str = "元/吨"
+    freq: Literal["D", "W"] = "D"
+    em_code: str = ""
+    sina_fut: str = ""
+    sunsirs_code: str = ""
+    source: str = "config"
+
+
+class SpreadLeg(BaseModel):
+    symbol: str
+    coef: float
+
+
+class SpreadRecipe(BaseModel):
+    symbol: str
+    name: str
+    category: str = "化工价差"
+    unit: str = "元/吨"
+    legs: list[SpreadLeg]
+    constant_offset: float = 0.0
+    max_stale_days: int = Field(default=10, ge=1, le=90)
+    description: str = ""
+
+
+class CommodityStockLink(BaseModel):
+    commodity_symbol: str
+    stock_symbol: str
+    stock_name: str = ""
+    role: Literal["product", "raw_material"] = "product"
+    direction: Literal["positive", "cost"] = "positive"
+    weight: float = Field(default=1.0, ge=0.0, le=1.0)
+    note: str = ""
+
+
+@dataclass
+class StrategyContext:
+    """Optional side-channel data injected into strategies for point-in-time cross-asset signals."""
+
+    commodity_bars: Any = None
+    commodity_stock_map: Any = None
+    commodities_meta: Any = None
+    spread_recipes: list[SpreadRecipe] = field(default_factory=list)
+
+
+class CommoditySyncStatus(BaseModel):
+    running: bool = False
+    mode: Literal["idle", "seed", "all", "symbols", "csv"] = "idle"
     completed: int = 0
     total: int = 0
     current_symbol: str = ""

@@ -18,8 +18,15 @@ from quant4me.config import (
     resolve_snapshot_url,
     should_auto_load_snapshot,
 )
-from quant4me.core.models import SignalHit, UniverseConfig
+from quant4me.core.models import (
+    CommodityStockLink,
+    SignalHit,
+    SpreadLeg,
+    SpreadRecipe,
+    UniverseConfig,
+)
 from quant4me.evaluator.signal_evaluator import SignalEvaluator
+from quant4me.pipelines.commodity_service import CommodityService
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
 from quant4me.pipelines.snapshot_service import export_snapshot_archive
@@ -99,6 +106,41 @@ class ExportRequest(BaseModel):
     hits: list[SignalHit]
 
 
+class CommoditySyncRequest(BaseModel):
+    mode: Literal["seed", "all", "symbols"] = "all"
+    symbols: list[str] = Field(default_factory=list)
+    years: float = Field(default=3.0, gt=0.0, le=10.0)
+    start_date: str | None = None
+    end_date: str | None = None
+
+
+class CommodityCsvImportRequest(BaseModel):
+    filename: str = "import.csv"
+    content_text: str
+    symbol: str | None = None
+    encoding: str | None = None
+
+
+class CommodityMappingRequest(BaseModel):
+    commodity_symbol: str
+    stock_symbol: str
+    stock_name: str = ""
+    role: Literal["product", "raw_material"] = "product"
+    direction: Literal["positive", "cost"] = "positive"
+    weight: float = Field(default=1.0, ge=0.0, le=1.0)
+    note: str = ""
+
+
+class SpreadRecipeSaveRequest(BaseModel):
+    name: str
+    category: str = "化工价差"
+    unit: str = "元/吨"
+    legs: list[SpreadLeg]
+    constant_offset: float = 0.0
+    max_stale_days: int = Field(default=10, ge=1, le=90)
+    description: str = ""
+
+
 def create_app(
     project_root: Path | None = None,
     provider: DataProvider | None = None,
@@ -117,6 +159,7 @@ def create_app(
     )
     screen_service = ScreeningService(repo=repo)
     evaluator = SignalEvaluator(repo=repo)
+    commodity_service = CommodityService(repo=repo)
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
@@ -376,6 +419,138 @@ def create_app(
                 center_date=req.center_date,
                 limit=req.limit,
                 adjust=req.adjust,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/stocks/{symbol}/commodities")
+    async def stock_linked_commodities(
+        symbol: str, limit: int = Query(default=90, ge=10, le=500)
+    ) -> dict[str, Any]:
+        try:
+            return commodity_service.get_stock_linked_commodities(symbol, limit=limit)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/commodities/overview")
+    async def commodities_overview(
+        category: str | None = None,
+        signal: str | None = None,
+        search: str | None = None,
+    ) -> dict[str, Any]:
+        return commodity_service.get_overview(
+            category=category, signal_tag=signal, search=search
+        )
+
+    @app.get("/api/commodities/sync/status")
+    async def commodities_sync_status() -> dict[str, Any]:
+        return commodity_service.get_sync_status().model_dump()
+
+    @app.post("/api/commodities/sync")
+    async def commodities_sync_start(req: CommoditySyncRequest) -> dict[str, Any]:
+        try:
+            st = await commodity_service.start_sync_task(
+                mode=req.mode,
+                symbols=req.symbols or None,
+                years=req.years,
+                start_date=req.start_date,
+                end_date=req.end_date,
+            )
+            return st.model_dump()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/commodities/import-csv")
+    async def commodities_import_csv(req: CommodityCsvImportRequest) -> dict[str, Any]:
+        try:
+            raw_bytes = req.content_text.encode(req.encoding or "utf-8")
+            return commodity_service.import_csv_bytes(
+                raw_bytes=raw_bytes,
+                filename=req.filename,
+                default_symbol=req.symbol,
+                encoding=req.encoding,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/commodities/mappings")
+    async def list_commodity_mappings(
+        commodity_symbol: str | None = None,
+        stock_symbol: str | None = None,
+    ) -> dict[str, Any]:
+        repo.ensure_commodity_baseline()
+        links = repo.list_commodity_stock_links(
+            commodity_symbol=commodity_symbol,
+            stock_symbol=stock_symbol,
+        )
+        return {"mappings": [l.model_dump() for l in links]}
+
+    @app.put("/api/commodities/mappings")
+    async def save_commodity_mapping(req: CommodityMappingRequest) -> dict[str, Any]:
+        try:
+            saved = repo.upsert_commodity_stock_link(
+                CommodityStockLink.model_validate(req.model_dump())
+            )
+            return saved.model_dump()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/commodities/mappings")
+    async def remove_commodity_mapping(
+        commodity_symbol: str = Query(...),
+        stock_symbol: str = Query(...),
+    ) -> dict[str, Any]:
+        deleted = repo.delete_commodity_stock_link(commodity_symbol, stock_symbol)
+        if not deleted:
+            raise HTTPException(status_code=404, detail="映射记录不存在")
+        return {"deleted": True}
+
+    @app.get("/api/commodities/spreads")
+    async def list_commodity_spreads() -> dict[str, Any]:
+        repo.ensure_commodity_baseline()
+        return {"recipes": [r.model_dump() for r in repo.list_spread_recipes()]}
+
+    @app.put("/api/commodities/spreads/{symbol}")
+    async def save_commodity_spread(
+        symbol: str, req: SpreadRecipeSaveRequest
+    ) -> dict[str, Any]:
+        try:
+            recipe = SpreadRecipe(
+                symbol=symbol,
+                name=req.name,
+                category=req.category,
+                unit=req.unit,
+                legs=req.legs,
+                constant_offset=req.constant_offset,
+                max_stale_days=req.max_stale_days,
+                description=req.description,
+            )
+            saved = repo.upsert_spread_recipe(recipe)
+            return saved.model_dump()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/commodities/spreads/{symbol}")
+    async def remove_commodity_spread(symbol: str) -> dict[str, Any]:
+        if not repo.delete_spread_recipe(symbol):
+            raise HTTPException(status_code=404, detail="价差配方不存在")
+        return {"deleted": True}
+
+    @app.get("/api/commodities/{symbol}/series")
+    async def commodity_series(
+        symbol: str,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        limit: int = Query(default=500, ge=20, le=2500),
+    ) -> dict[str, Any]:
+        try:
+            return commodity_service.get_commodity_series(
+                symbol=symbol,
+                start_date=start_date,
+                end_date=end_date,
+                limit=limit,
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

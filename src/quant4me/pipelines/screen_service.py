@@ -123,11 +123,13 @@ class ScreeningService:
                 win_df.select("symbol").n_unique() if not win_df.is_empty() else 0
             )
 
-        signals_df = strategy.scan_signals_df(
+        context = self.repo.build_strategy_context()
+        signals_df = strategy.run_scan(
             bars_df=bars_df,
             stocks_df=stocks_df,
             params=params,
             universe=universe,
+            context=context,
         )
 
         range_hits = (
@@ -154,12 +156,16 @@ class ScreeningService:
                 amount=round(float(r["amount"]), 2),
                 turnover=round(float(r["turnover"]), 2),
                 strategy_id=eff_strategy_id,
-                matched_rule=r["matched_rule"],
-                anchor_date=r["anchor_date"].isoformat(),
-                offset_days=int(r["offset_days"]),
-                anchor_volume=round(float(r["anchor_volume"]), 2),
-                trigger_volume=round(float(r["trigger_volume"]), 2),
-                volume_ratio=round(float(r["volume_ratio"]), 2),
+                matched_rule=str(r.get("matched_rule") or ""),
+                anchor_date=(
+                    r["anchor_date"].isoformat()
+                    if hasattr(r.get("anchor_date"), "isoformat")
+                    else str(r.get("anchor_date") or r["trade_date"].isoformat())
+                ),
+                offset_days=int(r.get("offset_days") or 0),
+                anchor_volume=round(float(r.get("anchor_volume") or 0.0), 2),
+                trigger_volume=round(float(r.get("trigger_volume") or 0.0), 2),
+                volume_ratio=round(float(r.get("volume_ratio") or 0.0), 2),
             )
             for r in range_hits.head(limit).iter_rows(named=True)
         ]

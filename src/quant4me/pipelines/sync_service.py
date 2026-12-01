@@ -155,13 +155,19 @@ class DataSyncService:
 
         merged = pl.concat(frames, how="vertical")
         inserted = self.repo.upsert_daily_bars(merged, source=seed.name)
+        from quant4me.pipelines.commodity_service import CommodityService
+
+        comm_status = await CommodityService(self.repo).load_seed_commodities(years=years)
         self.status = SyncStatus(
             running=False,
             mode="seed",
             completed=len(symbols),
             total=len(symbols),
             current_symbol="",
-            message=f"演示数据初始化完成：{len(symbols)} 只股票，共 {inserted} 条3年日线记录。",
+            message=(
+                f"演示数据初始化完成：{len(symbols)} 只股票，共 {inserted} 条3年日线记录；"
+                f"{comm_status.message}"
+            ),
         )
         return self.get_status()
 

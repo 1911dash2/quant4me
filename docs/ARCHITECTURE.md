@@ -151,11 +151,14 @@ quant4me/
 ├── pyproject.toml                  # Python 包定义与依赖清单 (Polars, DuckDB, FastAPI, Pydantic, BaoStock 等)
 ├── README.md                       # 快速启动、WSL2/SSH 访问说明与文档索引
 ├── configs/
-│   └── settings.yaml               # 全局配置 (data目录、同步并发数、默认年数、源优先级)
+│   ├── settings.yaml               # 全局配置 (data目录、同步并发数、默认年数、源优先级)
+│   └── commodities.yaml            # 大宗商品/化工品种基线目录、结构化加工费配方与 A 股映射
 ├── data/                           # 本地嵌入式数仓目录 (已加入 .gitignore)
 │   ├── meta/stocks.parquet         # 股票基础元数据
+│   ├── meta/commodities.parquet    # 化工/大宗商品基础元数据
 │   ├── daily/bars.parquet          # 原始不复权日线 + adj_factor 复权因子
-│   └── quant4me.duckdb             # sync_state 同步水位线、screen_history 选股记录 & strategy_presets 预设表
+│   ├── daily/commodity_bars.parquet # 大宗商品现货/期货参考价与基差日线
+│   └── quant4me.duckdb             # sync_state、screen_history、strategy_presets、commodity_* 关系表
 ├── docs/
 │   ├── ARCHITECTURE.md             # 本文档：完整架构设计方案 v1.0
 │   ├── STRATEGY_GUIDE.md           # 选股策略开发实战指南 (WebUI 预设 + Python 插件用例)
@@ -244,6 +247,7 @@ quant4me/
 - `sync_state(symbol PRIMARY KEY, min_date, max_date, bar_count, source, updated_at)`：记录每只股票的本地同步水位线，实现全市场渐进补数断点续传。
 - `screen_history(run_id PRIMARY KEY, created_at, strategy_id, target_date, hit_count, params_json)`：审计每次盘后选股执行的参数与命中规模。
 - `strategy_presets(preset_name PRIMARY KEY, strategy_id, name, description, universe_json, params_json, updated_at)`：存储内置自动初始化及用户在 WebUI 保存/另存的参数预设。
+- `commodity_sync_state / commodity_stock_map / commodity_spread_recipes`：分别记录大宗商品同步水位线、「商品 ↔ A 股」多对多产业链映射（含 `role` / `direction` / `weight`）及结构化加工费线性配方（含 `max_stale_days` 过期熔断阈值）。
 
 ---
 

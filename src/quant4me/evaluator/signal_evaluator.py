@@ -52,12 +52,16 @@ def _rows_to_signal_records(df: pl.DataFrame) -> list[HistoricalSignalRecord]:
             name=r["name"],
             board=r["board"],
             trade_date=r["trade_date"].isoformat(),
-            anchor_date=r["anchor_date"].isoformat(),
-            offset_days=int(r["offset_days"]),
-            matched_rule=r["matched_rule"],
+            anchor_date=(
+                r["anchor_date"].isoformat()
+                if hasattr(r.get("anchor_date"), "isoformat")
+                else str(r.get("anchor_date") or r["trade_date"].isoformat())
+            ),
+            offset_days=int(r.get("offset_days") or 0),
+            matched_rule=str(r.get("matched_rule") or ""),
             close=round(float(r["close"]), 2),
             pct_chg=round(float(r["pct_chg"]), 2),
-            volume_ratio=round(float(r["volume_ratio"]), 2),
+            volume_ratio=round(float(r.get("volume_ratio") or 0.0), 2),
             anchor_volume=round(float(r.get("anchor_volume") or 0.0), 2),
             trigger_volume=round(float(r.get("trigger_volume") or 0.0), 2),
             fwd_ret_1=float(r["fwd_ret_1"]) if r.get("fwd_ret_1") is not None else None,
@@ -120,11 +124,13 @@ class SignalEvaluator:
 
         active = _compute_forward_returns(bars_df)
 
-        signals_df = strategy.scan_signals_df(
+        context = self.repo.build_strategy_context()
+        signals_df = strategy.run_scan(
             bars_df=bars_df,
             stocks_df=stocks_df,
             params=params,
             universe=universe_config,
+            context=context,
         )
 
         if not signals_df.is_empty():
@@ -275,11 +281,13 @@ class SignalEvaluator:
         )
 
         active = _compute_forward_returns(raw_bars)
-        signals_df = strategy.scan_signals_df(
+        context = self.repo.build_strategy_context()
+        signals_df = strategy.run_scan(
             bars_df=raw_bars,
             stocks_df=stock_meta,
             params=params,
             universe=single_universe,
+            context=context,
         )
 
         signals: list[dict[str, Any]] = []

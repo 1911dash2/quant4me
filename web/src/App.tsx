@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Activity, BarChart3, Database, Filter } from "lucide-react";
+import { Activity, BarChart3, Database, Filter, FlaskConical } from "lucide-react";
 import { api } from "./api/client";
 import type {
   ScreenResponse,
@@ -10,10 +10,11 @@ import type {
 } from "./types";
 import { ScreenerPage } from "./pages/ScreenerPage";
 import { EvaluatorPage } from "./pages/EvaluatorPage";
+import { CommoditiesPage } from "./pages/CommoditiesPage";
 import { DataHubPage } from "./pages/DataHubPage";
 import { StockKlineModal, type SelectedSignalFocus } from "./components/StockKlineModal";
 
-type TabKey = "screener" | "evaluator" | "data";
+type TabKey = "screener" | "evaluator" | "commodities" | "data";
 
 const DEFAULT_UNIVERSE: UniverseConfig = {
   exclude_suspended: true,
@@ -263,6 +264,15 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setTab("commodities")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition ${
+                tab === "commodities" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <FlaskConical className="h-3.5 w-3.5" /> 大宗/化工看板
+            </button>
+            <button
+              type="button"
               onClick={() => setTab("data")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition ${
                 tab === "data" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
@@ -359,6 +369,10 @@ export const App: React.FC = () => {
             onDeletePreset={handleDeletePreset}
             onInspectSignal={setActiveSignal}
           />
+        )}
+
+        {tab === "commodities" && (
+          <CommoditiesPage onInspectStock={setActiveSignal} onNotify={showToast} />
         )}
 
         {tab === "data" && (

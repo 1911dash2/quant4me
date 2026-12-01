@@ -17,23 +17,33 @@ from quant4me.providers.http_client import create_ipv4_client
 from quant4me.storage.repository import MarketRepository, STOCKS_SCHEMA
 
 SNAPSHOT_FILENAME = "quant4me-data-snapshot.tar.gz"
-_ALLOWED_ARCHIVE_FILES = {"stocks.parquet", "bars.parquet", "manifest.json"}
+_ALLOWED_ARCHIVE_FILES = {
+    "stocks.parquet",
+    "bars.parquet",
+    "commodities.parquet",
+    "commodity_bars.parquet",
+    "manifest.json",
+}
 
 
 def export_snapshot_archive(
     repo: MarketRepository,
     output_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Export clean real stocks.parquet, bars.parquet, and manifest.json into a compressed tar.gz."""
+    """Export clean real stocks/bars (and optional commodities) into a compressed tar.gz."""
     repo.clean_invalid_and_seed_data(purge_seed=True, purge_truncated_max_bars=0)
     summary = repo.get_storage_summary()
     if summary["synced_stocks"] <= 0 or not repo.bars_path.exists():
         raise ValueError("本地暂无可导出的真实日线数据，请先同步行情")
 
     state_map = repo.get_sync_state_map()
+    comm_summary = repo.get_commodity_storage_summary()
+    has_comm_bars = comm_summary["total_bars"] > 0 and repo.commodity_bars_path.exists()
+    comm_state_map = repo.get_commodity_sync_state_map() if has_comm_bars else {}
+
     created_at = dt.datetime.now().isoformat(timespec="seconds")
     manifest = {
-        "schema_version": 1,
+        "schema_version": 2 if has_comm_bars else 1,
         "created_at": created_at,
         "total_meta_stocks": summary["total_meta_stocks"],
         "synced_stocks": summary["synced_stocks"],
@@ -41,6 +51,10 @@ def export_snapshot_archive(
         "min_date": summary["min_date"],
         "max_date": summary["max_date"],
         "sources": {sym: info.get("source") or "snapshot" for sym, info in state_map.items()},
+        "commodity_bars": comm_summary["total_bars"] if has_comm_bars else 0,
+        "commodity_sources": {
+            sym: info.get("source") or "snapshot" for sym, info in comm_state_map.items()
+        },
     }
 
     target = output_path or repo.default_snapshot_path()
@@ -51,6 +65,10 @@ def export_snapshot_archive(
         if repo.stocks_path.exists():
             tar.add(repo.stocks_path, arcname="stocks.parquet")
         tar.add(repo.bars_path, arcname="bars.parquet")
+        if has_comm_bars:
+            if repo.commodities_path.exists():
+                tar.add(repo.commodities_path, arcname="commodities.parquet")
+            tar.add(repo.commodity_bars_path, arcname="commodity_bars.parquet")
 
         manifest_bytes = json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8")
         info = tarfile.TarInfo(name="manifest.json")
@@ -61,6 +79,7 @@ def export_snapshot_archive(
     size_bytes = target.stat().st_size
     return {
         **summary,
+        "commodity_bars": comm_summary["total_bars"] if has_comm_bars else 0,
         "path": str(target),
         "size_bytes": size_bytes,
         "size_mb": round(size_bytes / (1024 * 1024), 2),
@@ -106,6 +125,16 @@ def import_snapshot_archive(
             if "stocks.parquet" in extracted_names
             else pl.DataFrame(schema=STOCKS_SCHEMA)
         )
+        commodities_df = (
+            pl.read_parquet(tmp_dir / "commodities.parquet")
+            if "commodities.parquet" in extracted_names
+            else None
+        )
+        commodity_bars_df = (
+            pl.read_parquet(tmp_dir / "commodity_bars.parquet")
+            if "commodity_bars.parquet" in extracted_names
+            else None
+        )
         manifest: dict[str, Any] = {}
         if "manifest.json" in extracted_names:
             manifest = json.loads((tmp_dir / "manifest.json").read_text(encoding="utf-8"))
@@ -114,6 +143,9 @@ def import_snapshot_archive(
         stocks_df=stocks_df,
         bars_df=bars_df,
         source_map=manifest.get("sources"),
+        commodities_df=commodities_df,
+        commodity_bars_df=commodity_bars_df,
+        commodity_source_map=manifest.get("commodity_sources"),
     )
     return {
         **summary,

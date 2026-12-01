@@ -1,0 +1,407 @@
+commodities:
+  # --- 聚酯产业链 ---
+  - symbol: CHEM.PTA.SPOT
+    code: PTA
+    name: PTA (精对苯二甲酸)
+    category: 聚酯链
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: TA
+    sina_fut: TA0
+    sunsirs_code: "345"
+  - symbol: CHEM.MEG.SPOT
+    code: MEG
+    name: 乙二醇 (MEG)
+    category: 聚酯链
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: EG
+    sina_fut: EG0
+    sunsirs_code: "375"
+  - symbol: CHEM.PF.SPOT
+    code: PF
+    name: 涤纶短纤
+    category: 聚酯链
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: PF
+    sina_fut: PF0
+    sunsirs_code: "350"
+  - symbol: CHEM.PX.SPOT
+    code: PX
+    name: 对二甲苯 (PX)
+    category: 聚酯链
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: PX
+    sina_fut: PX0
+    sunsirs_code: "344"
+
+  # --- 纯碱氯碱产业链 ---
+  - symbol: CHEM.SA.SPOT
+    code: SA
+    name: 纯碱 (重碱)
+    category: 纯碱氯碱
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: SA
+    sina_fut: SA0
+    sunsirs_code: "312"
+  - symbol: CHEM.FG.SPOT
+    code: FG
+    name: 浮法玻璃
+    category: 纯碱氯碱
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: FG
+    sina_fut: FG0
+    sunsirs_code: "294"
+  - symbol: CHEM.PVC.SPOT
+    code: PVC
+    name: PVC (聚氯乙烯)
+    category: 纯碱氯碱
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: V
+    sina_fut: V0
+    sunsirs_code: "338"
+  - symbol: CHEM.SH.SPOT
+    code: SH
+    name: 烧碱 (片碱/液碱)
+    category: 纯碱氯碱
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: SH
+    sina_fut: SH0
+    sunsirs_code: "313"
+
+  # --- 煤化工与烯烃链 ---
+  - symbol: CHEM.MA.SPOT
+    code: MA
+    name: 甲醇
+    category: 煤化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: MA
+    sina_fut: MA0
+    sunsirs_code: "320"
+  - symbol: CHEM.UR.SPOT
+    code: UR
+    name: 尿素
+    category: 煤化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: UR
+    sina_fut: UR0
+    sunsirs_code: "316"
+  - symbol: CHEM.PP.SPOT
+    code: PP
+    name: 聚丙烯 (PP)
+    category: 煤化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: PP
+    sina_fut: PP0
+    sunsirs_code: "336"
+  - symbol: CHEM.LLDPE.SPOT
+    code: LLDPE
+    name: 聚乙烯 (LLDPE)
+    category: 煤化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: L
+    sina_fut: L0
+    sunsirs_code: "335"
+  - symbol: CHEM.EB.SPOT
+    code: EB
+    name: 苯乙烯
+    category: 煤化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: EB
+    sina_fut: EB0
+    sunsirs_code: "326"
+
+  # --- 精细化工与农化材料 ---
+  - symbol: CHEM.MDI.SPOT
+    code: MDI
+    name: 聚合MDI
+    category: 精细化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: ""
+    sina_fut: ""
+    sunsirs_code: "358"
+  - symbol: CHEM.TIO2.SPOT
+    code: TIO2
+    name: 钛白粉 (金红石型)
+    category: 精细化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: ""
+    sina_fut: ""
+    sunsirs_code: "306"
+  - symbol: CHEM.GLYPHOSATE.SPOT
+    code: GLYPHOSATE
+    name: 草甘膦
+    category: 精细化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: ""
+    sina_fut: ""
+    sunsirs_code: "318"
+  - symbol: CHEM.DMC.SPOT
+    code: DMC
+    name: 有机硅DMC
+    category: 精细化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: ""
+    sina_fut: ""
+    sunsirs_code: "381"
+  - symbol: CHEM.RU.SPOT
+    code: RU
+    name: 天然橡胶
+    category: 精细化工
+    asset_type: spot
+    unit: 元/吨
+    freq: D
+    em_code: RU
+    sina_fut: RU0
+    sunsirs_code: "341"
+
+spread_recipes:
+  - symbol: CHEM.PTA_MARGIN.SPREAD
+    name: PTA加工价差
+    category: 化工价差
+    unit: 元/吨
+    legs:
+      - symbol: CHEM.PTA.SPOT
+        coef: 1.0
+      - symbol: CHEM.PX.SPOT
+        coef: -0.655
+    constant_offset: 0.0
+    max_stale_days: 10
+    description: "PTA现货 - 0.655 × PX现货（反映PTA环节毛利与加工费空间）"
+  - symbol: CHEM.MTO_MARGIN.SPREAD
+    name: 甲醇制PP利润估算
+    category: 化工价差
+    unit: 元/吨
+    legs:
+      - symbol: CHEM.PP.SPOT
+        coef: 1.0
+      - symbol: CHEM.MA.SPOT
+        coef: -3.0
+    constant_offset: -1100.0
+    max_stale_days: 10
+    description: "PP现货 - 3.0 × 甲醇现货 - 1100（估算外采甲醇MTO盈利水平）"
+  - symbol: CHEM.PF_MARGIN.SPREAD
+    name: 短纤聚合价差
+    category: 化工价差
+    unit: 元/吨
+    legs:
+      - symbol: CHEM.PF.SPOT
+        coef: 1.0
+      - symbol: CHEM.PTA.SPOT
+        coef: -0.855
+      - symbol: CHEM.MEG.SPOT
+        coef: -0.335
+    constant_offset: 0.0
+    max_stale_days: 10
+    description: "涤纶短纤 - 0.855 × PTA - 0.335 × 乙二醇（反映聚酯长丝/短纤端盈利）"
+
+stock_mappings:
+  - commodity_symbol: CHEM.PTA.SPOT
+    stock_symbol: 600346.SH
+    stock_name: 恒力石化
+    role: product
+    direction: positive
+    weight: 0.9
+    note: 全球PTA与聚酯化纤龙头
+  - commodity_symbol: CHEM.PF.SPOT
+    stock_symbol: 600346.SH
+    stock_name: 恒力石化
+    role: product
+    direction: positive
+    weight: 0.7
+    note: 聚酯化纤核心产品
+  - commodity_symbol: CHEM.PTA.SPOT
+    stock_symbol: 002493.SZ
+    stock_name: 荣盛石化
+    role: product
+    direction: positive
+    weight: 0.85
+    note: 炼化-PX-PTA一体化龙头
+  - commodity_symbol: CHEM.PX.SPOT
+    stock_symbol: 002493.SZ
+    stock_name: 荣盛石化
+    role: product
+    direction: positive
+    weight: 0.9
+    note: 浙石化大型PX产能主导
+  - commodity_symbol: CHEM.PTA.SPOT
+    stock_symbol: 601233.SH
+    stock_name: 桐昆股份
+    role: product
+    direction: positive
+    weight: 0.9
+    note: 涤纶长丝及PTA龙头
+  - commodity_symbol: CHEM.PF.SPOT
+    stock_symbol: 601233.SH
+    stock_name: 桐昆股份
+    role: product
+    direction: positive
+    weight: 0.8
+    note: 聚酯纤维下游景气关联
+  - commodity_symbol: CHEM.SA.SPOT
+    stock_symbol: 000683.SZ
+    stock_name: 远兴能源
+    role: product
+    direction: positive
+    weight: 0.95
+    note: 天然碱法纯碱核心龙头
+  - commodity_symbol: CHEM.UR.SPOT
+    stock_symbol: 000683.SZ
+    stock_name: 远兴能源
+    role: product
+    direction: positive
+    weight: 0.65
+    note: 煤制尿素业务
+  - commodity_symbol: CHEM.UR.SPOT
+    stock_symbol: 600426.SH
+    stock_name: 华鲁恒升
+    role: product
+    direction: positive
+    weight: 0.8
+    note: 现代煤化工多联产标杆
+  - commodity_symbol: CHEM.MA.SPOT
+    stock_symbol: 600426.SH
+    stock_name: 华鲁恒升
+    role: product
+    direction: positive
+    weight: 0.7
+    note: 煤制甲醇与合成气平台
+  - commodity_symbol: CHEM.DMC.SPOT
+    stock_symbol: 600426.SH
+    stock_name: 华鲁恒升
+    role: product
+    direction: positive
+    weight: 0.6
+    note: 新能源碳酸二甲酯/有机化工品
+  - commodity_symbol: CHEM.PP.SPOT
+    stock_symbol: 600989.SH
+    stock_name: 宝丰能源
+    role: product
+    direction: positive
+    weight: 0.9
+    note: 煤制烯烃PP/PE龙头
+  - commodity_symbol: CHEM.LLDPE.SPOT
+    stock_symbol: 600989.SH
+    stock_name: 宝丰能源
+    role: product
+    direction: positive
+    weight: 0.85
+    note: 聚乙烯核心产能
+  - commodity_symbol: CHEM.MA.SPOT
+    stock_symbol: 600989.SH
+    stock_name: 宝丰能源
+    role: raw_material
+    direction: cost
+    weight: 0.5
+    note: 自产甲醇制烯烃，甲醇外采成本参考
+  - commodity_symbol: CHEM.MDI.SPOT
+    stock_symbol: 600309.SH
+    stock_name: 万华化学
+    role: product
+    direction: positive
+    weight: 0.95
+    note: 全球聚氨酯MDI绝对龙头
+  - commodity_symbol: CHEM.PP.SPOT
+    stock_symbol: 600309.SH
+    stock_name: 万华化学
+    role: product
+    direction: positive
+    weight: 0.65
+    note: 百万吨级乙烯与聚烯烃装置
+  - commodity_symbol: CHEM.TIO2.SPOT
+    stock_symbol: 002601.SZ
+    stock_name: 龙佰集团
+    role: product
+    direction: positive
+    weight: 0.95
+    note: 全球钛白粉产能第一
+  - commodity_symbol: CHEM.GLYPHOSATE.SPOT
+    stock_symbol: 600486.SH
+    stock_name: 扬农化工
+    role: product
+    direction: positive
+    weight: 0.75
+    note: 农化制剂与草甘膦龙头
+  - commodity_symbol: CHEM.PVC.SPOT
+    stock_symbol: 002092.SZ
+    stock_name: 中泰化学
+    role: product
+    direction: positive
+    weight: 0.9
+    note: 电石法PVC核心企业
+  - commodity_symbol: CHEM.SH.SPOT
+    stock_symbol: 002092.SZ
+    stock_name: 中泰化学
+    role: product
+    direction: positive
+    weight: 0.8
+    note: 氯碱双主业烧碱产能
+  - commodity_symbol: CHEM.RU.SPOT
+    stock_symbol: 601118.SH
+    stock_name: 海南橡胶
+    role: product
+    direction: positive
+    weight: 0.95
+    note: 国内天然橡胶核心上市公司
+
+  # --- 内置演示(seed)股票联动映射，保证离线演示模式开箱可测 ---
+  - commodity_symbol: CHEM.SA.SPOT
+    stock_symbol: 999007.SH
+    stock_name: "[演示]沪主资源G"
+    role: product
+    direction: positive
+    weight: 0.95
+    note: 演示化工资源标的（纯碱主营）
+  - commodity_symbol: CHEM.MA.SPOT
+    stock_symbol: 999007.SH
+    stock_name: "[演示]沪主资源G"
+    role: raw_material
+    direction: cost
+    weight: 0.5
+    note: 演示煤化工原料成本参考
+  - commodity_symbol: CHEM.MDI.SPOT
+    stock_symbol: 999402.BJ
+    stock_name: "[演示]北交材料B"
+    role: product
+    direction: positive
+    weight: 0.9
+    note: 演示新材料标的（聚合MDI主营）
+  - commodity_symbol: CHEM.PTA.SPOT
+    stock_symbol: 999402.BJ
+    stock_name: "[演示]北交材料B"
+    role: product
+    direction: positive
+    weight: 0.7
+    note: 演示化工材料标的（PTA关联）

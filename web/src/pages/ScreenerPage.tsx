@@ -317,14 +317,18 @@ export const ScreenerPage: React.FC<Props> = ({
                             </span>
                           </td>
                           <td className="px-3 py-3 font-mono font-bold text-amber-300">
-                            {h.volume_ratio.toFixed(2)}x
+                            {h.volume_ratio > 0 ? `${h.volume_ratio.toFixed(2)}x` : "-"}
                           </td>
                           <td className="px-3 py-3 text-slate-300">
                             <div className="font-mono text-[11px]">
-                              T={h.anchor_date} ({Math.round(h.anchor_volume).toLocaleString()})
+                              {h.volume_ratio > 0
+                                ? `T=${h.anchor_date} (${Math.round(h.anchor_volume).toLocaleString()})`
+                                : h.trade_date}
                             </div>
                             <div className="font-mono text-[11px] text-slate-400">
-                              触发={Math.round(h.trigger_volume).toLocaleString()}
+                              {h.volume_ratio > 0
+                                ? `触发=${Math.round(h.trigger_volume).toLocaleString()}`
+                                : "非量能共振信号"}
                             </div>
                           </td>
                           <td className="px-3 py-3 text-right">

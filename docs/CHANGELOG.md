@@ -6,6 +6,8 @@
 
 ## 2026-12-01
 
+- **大宗商品与化工投研扩展（独立分表、加工费雷达与跨资产共振选股）**：新增 `configs/commodities.yaml` 基线配置（覆盖聚酯、纯碱氯碱、煤化工、精细化工 18 个品种、3 组结构化加工费配方及 A 股映射）、独立 `commodities.parquet` / `commodity_bars.parquet` 存储与 DuckDB 映射/配方表、零重依赖东财期现/新浪期货/生意社/CSV 导入与演示适配器，并保持 `snapshot_service` 对旧版纯股票快照向后兼容。
+- **价差过期熔断、策略层非量能解耦与双端联动看板**：新增 `factors/commodity.py`（含 `max_stale_days=10` 过期熔断、1Y/3Y 历史分位数与异动雷达、Polars `join_asof` 零未来函数对齐）；解耦 `BaseStrategy` 量能衍生列强绑定，新增 `chem_cycle_resonance` 示例策略与 `quant4me commodity` CLI / REST API；同步更新内置零构建看板与 `web/` React 端的「大宗/化工看板」Tab 及个股 K 线弹窗关联商品走势卡片。
 - **GitHub Actions 云端一键生成并发布数据快照**：新增 `.github/workflows/snapshot.yml`（支持 `workflow_dispatch` 手动选年数触发，自动探测云端可用数据源、全量同步清洗并发布至 `data-latest` Release），并将默认 `snapshot_url` 固定为 `data-latest` 下载地址。
 - **历史基线快照打包分发与启动自动导入**：新增 `snapshot_service`（`quant4me snapshot export/import`、`GET /api/sync/snapshot/info`、`POST /api/sync/snapshot/export|import` 与数据中心操作面板），支持将全市场清洗后的 `stocks.parquet` + `bars.parquet` 导出为 `.tar.gz` 挂至 GitHub Release；新部署首次启动若本地无行情则自动下载导入基线包，后续仅需手动执行一次差量补齐。
 - **修复实盘选股清单与多源行情拉取**：修复 `create_ipv4_client` 代理环境变量失效与东方财富 `clist/get` 单页上限 100 截断分页问题；新增新浪全市场清单分页抓取并切换新浪日线至可用接口（`money.finance.sina.com.cn`）；优化 BaoStock `query_stock_basic` 与超时策略，统一空异常类名展示及无数据时 K 线弹窗引导提示。

@@ -15,6 +15,7 @@ from quant4me.config import (
 )
 from quant4me.core.models import UniverseConfig
 from quant4me.evaluator.signal_evaluator import SignalEvaluator
+from quant4me.pipelines.commodity_service import CommodityService
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
 from quant4me.pipelines.snapshot_service import export_snapshot_archive
@@ -72,6 +73,24 @@ def main() -> None:
     p_snap_imp = snap_sub.add_parser("import", help="从本地文件或 Release URL 导入历史基线快照")
     p_snap_imp.add_argument("--file", type=str, default=None, help="本地 .tar.gz 快照路径")
     p_snap_imp.add_argument("--url", type=str, default=None, help="远程快照包 URL")
+
+    p_comm = sub.add_parser("commodity", help="管理大宗商品/化工品数据、价差与景气度雷达")
+    comm_sub = p_comm.add_subparsers(dest="comm_cmd", required=True)
+    p_comm_seed = comm_sub.add_parser("seed", help="初始化内置3年化工/大宗商品演示行情")
+    p_comm_seed.add_argument("--years", type=int, default=3)
+    p_comm_sync = comm_sub.add_parser("sync", help="在线同步大宗商品/化工品现货与期货基差序列")
+    p_comm_sync.add_argument("--symbols", type=str, default="", help="逗号分隔品种代码，如 CHEM.PTA.SPOT,SA")
+    p_comm_sync.add_argument("--years", type=float, default=3.0)
+    p_comm_sync.add_argument("--start-date", type=str, default=None)
+    p_comm_sync.add_argument("--end-date", type=str, default=None)
+    p_comm_csv = comm_sub.add_parser("import-csv", help="从本地 CSV（长表或宽表）导入商品行情")
+    p_comm_csv.add_argument("--file", type=str, required=True, help="CSV 文件路径")
+    p_comm_csv.add_argument("--symbol", type=str, default=None, help="单品种 CSV 缺省代码")
+    p_comm_csv.add_argument("--encoding", type=str, default=None, help="可选文件编码，如 gbk / utf-8")
+    comm_sub.add_parser("list", help="列出已配置的化工/大宗商品品种及本地数据跨度")
+    p_comm_radar = comm_sub.add_parser("radar", help="输出化工品景气度分位数与异动雷达")
+    p_comm_radar.add_argument("--category", type=str, default=None)
+    p_comm_radar.add_argument("--signal", type=str, default=None)
 
     p_serve = sub.add_parser("serve", help="启动 Web 看板服务")
     p_serve.add_argument("--host", type=str, default="dual")
@@ -232,6 +251,65 @@ def main() -> None:
             st = asyncio.run(svc.import_snapshot(url=url))
         print(st.message)
         return
+
+    if args.command == "commodity":
+        csvc = CommodityService(repo)
+        if args.comm_cmd == "seed":
+            st = asyncio.run(csvc.load_seed_commodities(years=args.years))
+            print(st.message)
+            return
+        if args.comm_cmd == "sync":
+            syms = [s.strip() for s in args.symbols.split(",") if s.strip()] if args.symbols else None
+            st = asyncio.run(
+                csvc.sync_commodities(
+                    symbols=syms,
+                    years=args.years,
+                    start_date=args.start_date,
+                    end_date=args.end_date,
+                )
+            )
+            print(st.message)
+            for err in st.errors[:10]:
+                print(f"  [提示] {err}")
+            return
+        if args.comm_cmd == "import-csv":
+            res = csvc.import_csv_file(
+                args.file, default_symbol=args.symbol, encoding=args.encoding
+            )
+            print(
+                f"CSV 导入完成: {res['filename']} | 写入={res['imported_rows']}条 "
+                f"| 品种={','.join(res['symbols'])} (新增元数据={res['new_commodities']})"
+            )
+            return
+        if args.comm_cmd == "list":
+            repo.ensure_commodity_baseline()
+            meta_df = repo.load_commodities()
+            state_map = repo.get_commodity_sync_state_map()
+            for r in meta_df.iter_rows(named=True):
+                st_info = state_map.get(r["symbol"], {})
+                bc = st_info.get("bar_count") or 0
+                span = (
+                    f"{st_info.get('min_date')}~{st_info.get('max_date')}"
+                    if bc > 0
+                    else "未同步"
+                )
+                print(f"  {r['symbol']:<22} {r['name']:<16} [{r['category']}] {bc}条 ({span})")
+            return
+        if args.comm_cmd == "radar":
+            ov = csvc.get_overview(category=args.category, signal_tag=args.signal)
+            print(
+                f"化工/大宗景气度雷达 (品种={ov['summary']['synced_commodities']}, "
+                f"价差配方={ov['summary']['spread_count']}, 映射={ov['summary']['mapping_count']})"
+            )
+            for it in ov["items"]:
+                if it["bar_count"] == 0:
+                    continue
+                sigs = ",".join(it["signals"]) if it["signals"] else "-"
+                print(
+                    f"  {it['symbol']:<24} {it['name']:<14} 现价={it['latest_price']} {it['unit']} "
+                    f"5D={it['pct_5d']}% 20D={it['pct_20d']}% 3Y分位={it['pctile_3y']}% 标签={sigs}"
+                )
+            return
 
     if args.command == "serve":
         _serve_dual_stack(args.host, args.port)

@@ -158,6 +158,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="screener">选股工作台</button>
         <button class="tab-btn" data-tab="evaluator">历史信号统计</button>
+        <button class="tab-btn" data-tab="commodities">大宗/化工看板</button>
         <button class="tab-btn" data-tab="data">数据管理中心</button>
       </div>
 
@@ -476,6 +477,101 @@
         </div>
       </div>
     </section>
+
+    <!-- TAB 4: COMMODITIES & CHEMICALS HUB -->
+    <section id="tab-commodities" class="hidden">
+      <div class="kpi-grid">
+        <div class="card">
+          <div class="label">已同步商品品种</div>
+          <div style="font-size:22px;font-weight:700;color:#fff;" id="commSyncedCount">0</div>
+        </div>
+        <div class="card">
+          <div class="label">化工价差/加工费配方</div>
+          <div style="font-size:22px;font-weight:700;color:#38bdf8;" id="commSpreadCount">0</div>
+        </div>
+        <div class="card">
+          <div class="label">产业链 A 股映射</div>
+          <div style="font-size:22px;font-weight:700;color:#34d399;" id="commMapCount">0</div>
+        </div>
+        <div class="card">
+          <div class="label">最新报价日期</div>
+          <div class="mono" style="font-size:14px;font-weight:600;margin-top:6px;" id="commMaxDate">-</div>
+        </div>
+      </div>
+
+      <div class="card" style="margin-bottom:16px;">
+        <div class="row-between" style="gap:10px;flex-wrap:wrap;">
+          <div class="row" style="gap:6px;flex-wrap:wrap;" id="commCategoryChips"></div>
+          <div class="row" style="gap:8px;flex-wrap:wrap;">
+            <select id="commSignalFilter" style="width:140px;">
+              <option value="全部">全部雷达标签</option>
+              <option value="底部拐头">底部拐头</option>
+              <option value="创60日新高">创60日新高</option>
+              <option value="周度急涨">周度急涨</option>
+              <option value="加工费走阔">加工费走阔</option>
+              <option value="高基差升水">高基差升水</option>
+            </select>
+            <input type="text" id="commSearchInput" placeholder="搜索化工品/代码..." style="width:160px;" />
+            <button type="button" class="btn btn-amber" id="btnCommSeed">加载商品演示</button>
+            <button type="button" class="btn btn-primary" id="btnCommSync">同步在线行情</button>
+            <button type="button" class="btn btn-emerald" id="btnCommImportCsv">导入 CSV</button>
+            <input type="file" id="commCsvFileInput" accept=".csv,.txt" class="hidden" />
+          </div>
+        </div>
+        <div id="commSyncBanner" class="hidden" style="margin-top:10px;padding:8px 12px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:12px;">
+          <span id="commSyncMsg">就绪</span>
+        </div>
+      </div>
+
+      <div style="display:grid;grid-template-columns:1.25fr 1fr;gap:16px;align-items:start;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>品种 / 代码</th>
+                <th>最新价</th>
+                <th>日涨跌</th>
+                <th>5D / 20D</th>
+                <th>1Y / 3Y 分位</th>
+                <th>基差率</th>
+                <th>雷达标签</th>
+                <th>关联股</th>
+              </tr>
+            </thead>
+            <tbody id="commRadarBody">
+              <tr><td colspan="8" style="text-align:center;padding:36px;color:var(--muted);">点击「同步在线行情」或「加载商品演示」初始化化工数据</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div class="card">
+            <div class="row-between" style="margin-bottom:8px;">
+              <div>
+                <b style="font-size:15px;color:#fff;" id="commChartTitle">请选择左侧品种或价差</b>
+                <div style="font-size:11px;color:var(--muted);margin-top:2px;" id="commChartDesc">支持现货/期货对照、历史20%/80%分位线与基差柱</div>
+              </div>
+              <select id="commSeriesLimit" style="width:108px;">
+                <option value="125">近半年</option>
+                <option value="250" selected>近 1 年</option>
+                <option value="750">近 3 年</option>
+              </select>
+            </div>
+            <div style="position:relative;">
+              <canvas id="commodityCanvas" width="520" height="290" style="width:100%;height:290px;display:block;background:#0b1222;border-radius:8px;"></canvas>
+              <div class="kline-tip" id="commTip" style="top:10px;left:12px;"></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div style="font-size:13px;font-weight:700;color:#fff;margin-bottom:8px;">关联 A 股标的（点击看 K 线）</div>
+            <div id="commLinkedStocks" style="display:flex;flex-wrap:wrap;gap:8px;font-size:12px;color:var(--muted);">
+              暂无关联标的
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- K-LINE MODAL -->
@@ -514,6 +610,10 @@
         <canvas id="klineCanvas" width="1020" height="500"></canvas>
         <div class="kline-tip" id="klineTip"></div>
       </div>
+      <div id="kmCommodityPanel" class="hidden" style="padding:10px 18px 14px;border-top:1px solid var(--border);background:var(--panel2);">
+        <div style="font-size:12px;font-weight:700;color:#cbd5e1;margin-bottom:8px;">产业链关联化工/大宗品景气走势</div>
+        <div id="kmCommodityCards" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;"></div>
+      </div>
     </div>
   </div>
 
@@ -543,6 +643,10 @@
       klineRangeMode: "125",
       klineData: null,
       syncPoll: null,
+      commCategory: "全部",
+      commSelectedSymbol: "",
+      commSeriesData: null,
+      commSyncPoll: null,
     };
 
     const $ = (id) => document.getElementById(id);
@@ -575,17 +679,21 @@
         btn.classList.add("active");
         const target = btn.dataset.tab;
         const isData = target === "data";
-        $("tab-workspace").classList.toggle("hidden", isData);
+        const isComm = target === "commodities";
+        $("tab-workspace").classList.toggle("hidden", isData || isComm);
         $("tab-data").classList.toggle("hidden", !isData);
-        if (!isData) {
+        $("tab-commodities").classList.toggle("hidden", !isComm);
+        if (isData) {
+          refreshDataHub();
+        } else if (isComm) {
+          refreshCommoditiesHub();
+        } else {
           const isEval = target === "evaluator";
           $("pane-screener").classList.toggle("hidden", isEval);
           $("pane-evaluator").classList.toggle("hidden", !isEval);
           $("screenerActionBox").classList.toggle("hidden", isEval);
           $("evaluatorActionBox").classList.toggle("hidden", !isEval);
           if (isEval) runEvaluate();
-        } else {
-          refreshDataHub();
         }
       });
     });
@@ -758,10 +866,10 @@
           <td class="mono">${h.close.toFixed(2)}</td>
           <td class="mono ${pctCls}">${h.pct_chg > 0 ? "+" : ""}${h.pct_chg.toFixed(2)}%</td>
           <td><span class="badge badge-hit">${h.matched_rule}</span></td>
-          <td class="mono" style="font-weight:700;color:#fcd34d;">${h.volume_ratio.toFixed(2)}x</td>
+          <td class="mono" style="font-weight:700;color:#fcd34d;">${h.volume_ratio > 0 ? h.volume_ratio.toFixed(2) + "x" : "-"}</td>
           <td class="mono" style="font-size:11px;">
-            <div>T=${h.anchor_date} (${Math.round(h.anchor_volume).toLocaleString()})</div>
-            <div style="color:var(--muted);">触发=${Math.round(h.trigger_volume).toLocaleString()}</div>
+            <div>${h.volume_ratio > 0 ? `T=${h.anchor_date} (${Math.round(h.anchor_volume).toLocaleString()})` : h.trade_date}</div>
+            <div style="color:var(--muted);">${h.volume_ratio > 0 ? `触发=${Math.round(h.trigger_volume).toLocaleString()}` : "非量能共振信号"}</div>
           </td>
           <td style="text-align:right;"><button type="button" class="btn" style="padding:4px 9px;color:#38bdf8;">K线</button></td>
         `;
@@ -1241,7 +1349,9 @@
         btn.type = "button";
         btn.className = "chip" + (isActive ? " on" : "");
         btn.style.fontSize = "11px";
-        btn.textContent = `${s.trade_date} · T+${s.offset_days} ${s.volume_ratio.toFixed(1)}x`;
+        btn.textContent = s.volume_ratio > 0
+          ? `${s.trade_date} · T+${s.offset_days} ${s.volume_ratio.toFixed(1)}x`
+          : `${s.trade_date} · 共振`;
         btn.onclick = () => {
           state.activeSignal = {
             ...state.activeSignal,
@@ -1308,6 +1418,55 @@
       updateKlineHeader();
       renderSignalStrip();
       drawKlineCanvas(null);
+      loadStockLinkedCommodities(data.stock.symbol);
+    }
+
+    async function loadStockLinkedCommodities(stockSymbol) {
+      const panel = $("kmCommodityPanel");
+      const cards = $("kmCommodityCards");
+      try {
+        const res = await apiFetch(`/api/stocks/${encodeURIComponent(stockSymbol)}/commodities?limit=60`);
+        const items = res.commodities || [];
+        if (!items.length) {
+          panel.classList.add("hidden");
+          cards.innerHTML = "";
+          return;
+        }
+        panel.classList.remove("hidden");
+        cards.innerHTML = items.map((c) => {
+          const pts = (c.series || []).map((x) => x.price);
+          let svg = "";
+          if (pts.length >= 2) {
+            const mn = Math.min(...pts), mx = Math.max(...pts);
+            const span = Math.max(1e-6, mx - mn);
+            const coords = pts.map((v, i) => {
+              const px = (i / (pts.length - 1)) * 180;
+              const py = 32 - ((v - mn) / span) * 26;
+              return `${px.toFixed(1)},${py.toFixed(1)}`;
+            }).join(" ");
+            const stroke = (c.pct_20d || 0) >= 0 ? "#ef4444" : "#22c55e";
+            svg = `<svg width="100%" height="36" viewBox="0 0 180 36" preserveAspectRatio="none"><polyline fill="none" stroke="${stroke}" stroke-width="1.8" points="${coords}" /></svg>`;
+          }
+          const pct20 = c.pct_20d === null || c.pct_20d === undefined ? "-" : `${c.pct_20d > 0 ? "+" : ""}${c.pct_20d.toFixed(1)}%`;
+          const pctCls = (c.pct_20d || 0) >= 0 ? "up" : "down";
+          const roleTag = c.role === "raw_material" ? "核心原料(成本)" : "主营产品";
+          return `
+            <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+              <div class="row-between" style="font-size:11px;margin-bottom:4px;">
+                <b style="color:#fff;">${c.name}</b>
+                <span class="badge">${roleTag}</span>
+              </div>
+              <div class="row-between" style="font-size:11px;margin-bottom:4px;">
+                <span class="mono" style="color:#cbd5e1;">${c.latest_price ?? "-"} ${c.unit}</span>
+                <span class="mono ${pctCls}">20D ${pct20} · 分位 ${c.pctile_1y ?? "-"}%</span>
+              </div>
+              ${svg}
+            </div>
+          `;
+        }).join("");
+      } catch {
+        panel.classList.add("hidden");
+      }
     }
 
     function drawKlineCanvas(hoverIdx = null) {
@@ -1456,8 +1615,11 @@
         ctx.fillStyle = textColor;
         ctx.fillText(text, cx - tw / 2 + 6, vy + 2);
       };
-      if (sig.anchorDate) drawPin(sig.anchorDate, "T 基准", "#f59e0b", "#0f172a");
-      if (sig.triggerDate) drawPin(sig.triggerDate, `T+${sig.offsetDays} ${sig.volumeRatio.toFixed(1)}x`, "#ef4444", "#ffffff");
+      if (sig.anchorDate && sig.volumeRatio > 0) drawPin(sig.anchorDate, "T 基准", "#f59e0b", "#0f172a");
+      if (sig.triggerDate) {
+        const lbl = sig.volumeRatio > 0 ? `T+${sig.offsetDays} ${sig.volumeRatio.toFixed(1)}x` : "共振信号";
+        drawPin(sig.triggerDate, lbl, "#ef4444", "#ffffff");
+      }
 
       // Legend
       ctx.font = "11px sans-serif";
@@ -1525,6 +1687,330 @@
     };
     $("kmCloseBtn").onclick = () => $("klineModal").classList.remove("open");
     $("klineModal").onclick = (e) => { if (e.target === $("klineModal")) $("klineModal").classList.remove("open"); };
+
+    async function refreshCommoditiesHub() {
+      const q = new URLSearchParams();
+      if (state.commCategory && state.commCategory !== "全部") q.set("category", state.commCategory);
+      const sig = $("commSignalFilter").value;
+      if (sig && sig !== "全部") q.set("signal", sig);
+      const kw = $("commSearchInput").value.trim();
+      if (kw) q.set("search", kw);
+      try {
+        const res = await apiFetch(`/api/commodities/overview?${q.toString()}`);
+        const sum = res.summary || {};
+        $("commSyncedCount").textContent = sum.synced_commodities ?? 0;
+        $("commSpreadCount").textContent = sum.spread_count ?? 0;
+        $("commMapCount").textContent = sum.mapping_count ?? 0;
+        $("commMaxDate").textContent = sum.max_date || "-";
+
+        const cats = ["全部", ...(res.categories || [])];
+        const chipBox = $("commCategoryChips");
+        chipBox.innerHTML = "";
+        cats.forEach((cat) => {
+          const b = document.createElement("button");
+          b.type = "button";
+          b.className = "chip" + (state.commCategory === cat ? " on" : "");
+          b.textContent = cat;
+          b.onclick = () => {
+            state.commCategory = cat;
+            refreshCommoditiesHub();
+          };
+          chipBox.appendChild(b);
+        });
+
+        const tbody = $("commRadarBody");
+        const items = res.items || [];
+        if (!items.length) {
+          tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:36px;color:var(--muted);">暂无匹配的化工/大宗商品数据</td></tr>`;
+          return;
+        }
+        tbody.innerHTML = "";
+        const fmtPct = (v) => v === null || v === undefined ? "-" : `<span class="mono ${v > 0 ? "up" : v < 0 ? "down" : ""}">${v > 0 ? "+" : ""}${v.toFixed(1)}%</span>`;
+        items.forEach((it) => {
+          const tr = document.createElement("tr");
+          if (state.commSelectedSymbol === it.symbol) tr.style.background = "rgba(14,165,233,0.12)";
+          const p3 = it.pctile_3y;
+          const pBarColor = p3 !== null && p3 <= 25 ? "#22c55e" : (p3 !== null && p3 >= 75 ? "#ef4444" : "#38bdf8");
+          const sigTags = (it.signals || []).map((s) => `<span class="badge badge-hit" style="margin-right:3px;">${s}</span>`).join("") || '<span style="color:#475569;">-</span>';
+          tr.innerHTML = `
+            <td>
+              <div><b>${it.name}</b></div>
+              <div class="mono" style="font-size:11px;color:var(--muted);">${it.symbol} · ${it.category}</div>
+            </td>
+            <td class="mono">${it.latest_price !== null ? `${it.latest_price} <span style="font-size:10px;color:var(--muted);">${it.unit}</span>` : "-"}</td>
+            <td>${fmtPct(it.pct_1d)}</td>
+            <td style="font-size:11px;">${fmtPct(it.pct_5d)} / ${fmtPct(it.pct_20d)}</td>
+            <td>
+              <div class="mono" style="font-size:11px;">${it.pctile_1y ?? "-"}% / <b>${p3 ?? "-"}%</b></div>
+              <div class="progress-track" style="height:5px;margin-top:3px;"><div style="width:${p3 ?? 0}%;height:100%;background:${pBarColor};"></div></div>
+            </td>
+            <td class="mono" style="font-size:11px;">${it.basis_rate !== null && it.basis_rate !== undefined ? `${it.basis_rate > 0 ? "+" : ""}${it.basis_rate.toFixed(1)}%` : "-"}</td>
+            <td>${sigTags}</td>
+            <td class="mono">${it.linked_stock_count}</td>
+          `;
+          tr.onclick = () => selectCommodity(it.symbol);
+          tbody.appendChild(tr);
+        });
+
+        const hasSelected = items.some((x) => x.symbol === state.commSelectedSymbol && x.bar_count > 0);
+        const firstValid = items.find((x) => x.bar_count > 0);
+        if (!hasSelected && firstValid) {
+          selectCommodity(firstValid.symbol);
+        }
+      } catch (e) {
+        showToast("加载商品看板失败: " + e.message);
+      }
+    }
+
+    async function selectCommodity(symbol) {
+      state.commSelectedSymbol = symbol;
+      const limit = Number($("commSeriesLimit").value) || 250;
+      try {
+        const data = await apiFetch(`/api/commodities/${encodeURIComponent(symbol)}/series?limit=${limit}`);
+        state.commSeriesData = data;
+        const c = data.commodity || {};
+        $("commChartTitle").textContent = `${c.name || symbol} (${c.symbol || symbol})`;
+        $("commChartDesc").textContent = c.description || `单位: ${c.unit || "元/吨"} · P20=${data.percentiles?.p20 ?? "-"} / P80=${data.percentiles?.p80 ?? "-"}`;
+
+        const stockBox = $("commLinkedStocks");
+        const stocks = data.linked_stocks || [];
+        if (!stocks.length) {
+          stockBox.innerHTML = `<span style="color:var(--muted);">暂无关联 A 股映射</span>`;
+        } else {
+          stockBox.innerHTML = "";
+          stocks.forEach((st) => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = "btn";
+            btn.style.fontSize = "11px";
+            const roleTxt = st.role === "raw_material" ? "原料成本" : "主营产品";
+            btn.textContent = `${st.stock_name || st.stock_symbol} (${st.stock_symbol}) · ${roleTxt}`;
+            btn.onclick = () => openKlineModal({
+              symbol: st.stock_symbol,
+              name: st.stock_name || st.stock_symbol,
+              anchorDate: "",
+              triggerDate: "",
+              offsetDays: 0,
+              volumeRatio: 0,
+              matchedRule: `${c.name || symbol} 关联标的`,
+            });
+            stockBox.appendChild(btn);
+          });
+        }
+        drawCommodityCanvas(null);
+      } catch (e) {
+        showToast("加载商品序列失败: " + e.message);
+      }
+    }
+
+    function drawCommodityCanvas(hoverIdx = null) {
+      const canvas = $("commodityCanvas");
+      const ctx = canvas.getContext("2d");
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const W = Math.max(360, rect.width || 520);
+      const H = 290;
+      canvas.width = W * dpr;
+      canvas.height = H * dpr;
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, W, H);
+
+      const data = state.commSeriesData;
+      const bars = (data && data.bars) || [];
+      if (!bars.length) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("暂无该品种历史价格序列，请先同步或导入 CSV", W / 2, H / 2);
+        return;
+      }
+
+      const hasBasis = bars.some((b) => b.basis !== null && b.basis !== undefined);
+      const padL = 54, padR = 14, padT = 22, chartH = hasBasis ? 175 : 230, basisTop = 212, basisH = 54;
+      const plotW = W - padL - padR;
+
+      const vals = [];
+      bars.forEach((b) => {
+        vals.push(b.price);
+        if (b.ref_futures_price !== null && b.ref_futures_price !== undefined) vals.push(b.ref_futures_price);
+      });
+      const pcts = data.percentiles || {};
+      if (pcts.p20 !== null && pcts.p20 !== undefined) vals.push(pcts.p20);
+      if (pcts.p80 !== null && pcts.p80 !== undefined) vals.push(pcts.p80);
+      let pMin = Math.min(...vals), pMax = Math.max(...vals);
+      const span = Math.max(1e-6, pMax - pMin);
+      pMin -= span * 0.06; pMax += span * 0.06;
+      const yOf = (v) => padT + ((pMax - v) / (pMax - pMin)) * chartH;
+      const xOf = (i) => padL + (bars.length === 1 ? plotW / 2 : (i / (bars.length - 1)) * plotW);
+
+      // Grid & P20/P80 reference lines
+      ctx.font = "10px monospace";
+      ctx.textAlign = "right";
+      for (let g = 0; g <= 4; g++) {
+        const v = pMin + ((pMax - pMin) * g) / 4;
+        const y = yOf(v);
+        ctx.strokeStyle = "rgba(30,41,59,0.8)";
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.fillStyle = "#64748b";
+        ctx.fillText(v.toFixed(0), padL - 6, y + 3);
+      }
+
+      [[pcts.p20, "P20", "#22c55e"], [pcts.p80, "P80", "#ef4444"]].forEach(([pv, lbl, col]) => {
+        if (pv === null || pv === undefined) return;
+        const y = yOf(pv);
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.45;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = col;
+        ctx.textAlign = "left";
+        ctx.fillText(`${lbl}:${pv}`, padL + 4, y - 3);
+      });
+
+      // Futures dashed reference line
+      if (bars.some((b) => b.ref_futures_price !== null)) {
+        ctx.save();
+        ctx.strokeStyle = "#f59e0b";
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        let started = false;
+        bars.forEach((b, i) => {
+          if (b.ref_futures_price === null || b.ref_futures_price === undefined) return;
+          const x = xOf(i), y = yOf(b.ref_futures_price);
+          if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Spot / Spread main line
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      bars.forEach((b, i) => {
+        const x = xOf(i), y = yOf(b.price);
+        if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+
+      // Basis bars (Red=Spot Premium, Green=Discount)
+      if (hasBasis) {
+        const basisVals = bars.map((b) => Math.abs(b.basis || 0));
+        const maxB = Math.max(1, ...basisVals);
+        const midY = basisTop + basisH / 2;
+        ctx.strokeStyle = "#334155";
+        ctx.beginPath(); ctx.moveTo(padL, midY); ctx.lineTo(W - padR, midY); ctx.stroke();
+        const bw = Math.max(1.5, plotW / bars.length - 1);
+        bars.forEach((b, i) => {
+          if (b.basis === null || b.basis === undefined) return;
+          const x = xOf(i);
+          const bh = (Math.abs(b.basis) / maxB) * (basisH / 2 - 2);
+          ctx.fillStyle = b.basis >= 0 ? "#ef4444" : "#22c55e";
+          if (b.basis >= 0) ctx.fillRect(x - bw / 2, midY - bh, bw, bh);
+          else ctx.fillRect(x - bw / 2, midY, bw, bh);
+        });
+      }
+
+      // Legend
+      ctx.textAlign = "left";
+      ctx.font = "10px sans-serif";
+      ctx.fillStyle = "#38bdf8"; ctx.fillText("现货/价差", padL, 14);
+      if (bars.some((b) => b.ref_futures_price !== null)) {
+        ctx.fillStyle = "#f59e0b"; ctx.fillText("主力期货(虚线)", padL + 62, 14);
+      }
+
+      if (hoverIdx !== null && bars[hoverIdx]) {
+        const b = bars[hoverIdx];
+        const hx = xOf(hoverIdx);
+        ctx.strokeStyle = "rgba(148,163,184,0.45)";
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, H - 14); ctx.stroke();
+        ctx.setLineDash([]);
+        const tip = $("commTip");
+        tip.style.display = "block";
+        tip.innerHTML = `
+          <div><b>${b.trade_date}</b></div>
+          <div>价格: <b>${b.price}</b> (${b.pct_chg > 0 ? "+" : ""}${b.pct_chg}%)</div>
+          ${b.ref_futures_price !== null ? `<div>期货: ${b.ref_futures_price} · 基差: ${b.basis ?? "-"} (${b.basis_rate ?? "-"}%)</div>` : ""}
+        `;
+      } else {
+        $("commTip").style.display = "none";
+      }
+    }
+
+    $("commodityCanvas").onmousemove = (e) => {
+      const bars = (state.commSeriesData && state.commSeriesData.bars) || [];
+      if (!bars.length) return;
+      const rect = e.target.getBoundingClientRect();
+      const padL = 54, padR = 14;
+      const ratio = (e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR);
+      const idx = Math.max(0, Math.min(bars.length - 1, Math.round(ratio * (bars.length - 1))));
+      drawCommodityCanvas(idx);
+    };
+    $("commodityCanvas").onmouseleave = () => drawCommodityCanvas(null);
+    $("commSignalFilter").onchange = () => refreshCommoditiesHub();
+    $("commSearchInput").oninput = () => refreshCommoditiesHub();
+    $("commSeriesLimit").onchange = () => { if (state.commSelectedSymbol) selectCommodity(state.commSelectedSymbol); };
+
+    function startCommSyncPoll() {
+      if (state.commSyncPoll) clearInterval(state.commSyncPoll);
+      const banner = $("commSyncBanner");
+      banner.classList.remove("hidden");
+      state.commSyncPoll = setInterval(async () => {
+        const st = await apiFetch("/api/commodities/sync/status");
+        $("commSyncMsg").textContent = `${st.message} (${st.completed}/${st.total}${st.current_symbol ? " · " + st.current_symbol : ""})`;
+        if (!st.running) {
+          clearInterval(state.commSyncPoll);
+          state.commSyncPoll = null;
+          refreshCommoditiesHub();
+        }
+      }, 600);
+    }
+
+    $("btnCommSeed").onclick = async () => {
+      try {
+        const st = await apiFetch("/api/commodities/sync", { method: "POST", body: JSON.stringify({ mode: "seed", years: 3 }) });
+        $("commSyncBanner").classList.remove("hidden");
+        $("commSyncMsg").textContent = st.message;
+        startCommSyncPoll();
+      } catch (e) {
+        showToast("启动失败: " + e.message);
+      }
+    };
+    $("btnCommSync").onclick = async () => {
+      try {
+        const st = await apiFetch("/api/commodities/sync", { method: "POST", body: JSON.stringify({ mode: "all", years: 3 }) });
+        $("commSyncBanner").classList.remove("hidden");
+        $("commSyncMsg").textContent = st.message;
+        startCommSyncPoll();
+      } catch (e) {
+        showToast("同步失败: " + e.message);
+      }
+    };
+    $("btnCommImportCsv").onclick = () => $("commCsvFileInput").click();
+    $("commCsvFileInput").onchange = async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const defaultSym = (window.prompt("若为单品种 CSV 无 symbol 列，请填写品种代码（如 CHEM.MDI.SPOT），宽表/含symbol列留空即可", "") || "").trim();
+      const reader = new FileReader();
+      reader.onload = async () => {
+        try {
+          const res = await apiFetch("/api/commodities/import-csv", {
+            method: "POST",
+            body: JSON.stringify({ filename: file.name, content_text: String(reader.result || ""), symbol: defaultSym || null }),
+          });
+          showToast(`成功导入 ${res.imported_rows} 条 (${res.symbols.join(", ")})`);
+          refreshCommoditiesHub();
+        } catch (err) {
+          showToast("CSV 导入失败: " + err.message);
+        }
+      };
+      reader.readAsText(file, "utf-8");
+      e.target.value = "";
+    };
 
     function applyPreset(name) {
       const p = state.presets.find((x) => x.preset_name === name);

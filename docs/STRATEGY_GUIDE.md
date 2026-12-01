@@ -33,9 +33,11 @@
    - 定义类属性：`strategy_id`、`display_name`、`description`、`ParamModel`。
    - `ParamModel` 继承自 `pydantic.BaseModel`，字段的 `description` 会自动生成 Web 页面的表单标签。
 2. **输入与输出契约**：
-   - `scan_signals_df(self, bars_df, stocks_df, params, universe) -> pl.DataFrame`
-   - 必须返回包含以下列名的 `Polars DataFrame`：
-     `symbol`, `code`, `name`, `board`, `is_st`, `trade_date`, `close`, `pct_chg`, `volume`, `amount`, `turnover`, `matched_rule`, `anchor_date`, `offset_days`, `anchor_volume`, `trigger_volume`, `volume_ratio`。
+   - `scan_signals_df(self, bars_df, stocks_df, params, universe) -> pl.DataFrame`（如需跨资产/化工景气因子，可声明第 5 个可选参数 `context: StrategyContext | None = None`，由引擎统一注入）
+   - 必须返回包含以下核心列名的 `Polars DataFrame`：
+     `symbol`, `code`, `name`, `board`, `is_st`, `trade_date`, `close`, `pct_chg`, `volume`, `amount`, `turnover`, `matched_rule`。
+   - 可选量能窗口列（非量能策略如 `chem_cycle_resonance` 可省略，由 `BaseStrategy.run_scan` 自动兜底补默认）：
+     `anchor_date`, `offset_days`, `anchor_volume`, `trigger_volume`, `volume_ratio`。
 3. **内置可复用工具函数**：
    - `attach_stock_meta(bars_df, stocks_df)`：挂载股票名称、板块、ST、上市日期。
    - `apply_universe_filter(df, universe)`：执行板块/ST/最小上市天数过滤。
@@ -44,6 +46,7 @@
    - `with_price_ma(df, windows=(5, 10, 20, 60))`：生成收盘均线 `ma5/10/20/60`。
    - `amplitude_pct_expr()`：返回当日振幅百分比表达式 `(high - low) / pre_close * 100`。
    - `evaluate_anchor_followup(...)`：核心时序窗口算子——自动跳过停牌日，检验“锚点日 `T` 满足 `anchor_expr`，且 `T+k` 满足放量规则与 `trigger_expr`”，自动填充上述全部必需输出列！
+   - `attach_commodity_features_asof(...)`（`quant4me.factors.commodity`）：使用严格向后 `join_asof` 将关联大宗商品的区间涨跌幅与 1 年分位数对齐到每个股票交易日，零未来函数。
 
 ### 3.2 完整端到端开发用例：首板涨停锚点 + 调整后倍量反包
 
