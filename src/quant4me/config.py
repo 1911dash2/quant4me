@@ -8,7 +8,7 @@ import yaml
 from pydantic import BaseModel, Field
 
 DEFAULT_SNAPSHOT_URL = (
-    "https://github.com/1911dash2/quant4me/releases/latest/download/"
+    "https://github.com/1911dash2/quant4me/releases/download/data-latest/"
     "quant4me-data-snapshot.tar.gz"
 )
 
@@ -41,11 +41,24 @@ class AppSettings(BaseModel):
 def load_settings(project_root: Path | None = None) -> AppSettings:
     root = project_root or get_project_root()
     settings_path = root / "configs" / "settings.yaml"
-    if not settings_path.exists():
-        return AppSettings()
-    with settings_path.open("r", encoding="utf-8") as f:
-        raw: dict[str, Any] = yaml.safe_load(f) or {}
-    return AppSettings.model_validate(raw)
+    if settings_path.exists():
+        with settings_path.open("r", encoding="utf-8") as f:
+            raw: dict[str, Any] = yaml.safe_load(f) or {}
+        settings = AppSettings.model_validate(raw)
+    else:
+        settings = AppSettings()
+
+    env_prio = os.environ.get("QUANT4ME_PROVIDER_PRIORITY", "").strip()
+    if env_prio:
+        parsed_prio = [p.strip() for p in env_prio.split(",") if p.strip()]
+        if parsed_prio:
+            settings.sync.provider_priority = parsed_prio
+
+    env_conc = os.environ.get("QUANT4ME_SYNC_CONCURRENCY", "").strip()
+    if env_conc.isdigit() and int(env_conc) > 0:
+        settings.sync.concurrency = int(env_conc)
+
+    return settings
 
 
 def resolve_data_dir(settings: AppSettings, project_root: Path | None = None) -> Path:

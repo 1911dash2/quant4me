@@ -6,6 +6,7 @@
 
 ## 2026-12-01
 
+- **GitHub Actions 云端一键生成并发布数据快照**：新增 `.github/workflows/snapshot.yml`（支持 `workflow_dispatch` 手动选年数触发，自动探测云端可用数据源、全量同步清洗并发布至 `data-latest` Release），并将默认 `snapshot_url` 固定为 `data-latest` 下载地址。
 - **历史基线快照打包分发与启动自动导入**：新增 `snapshot_service`（`quant4me snapshot export/import`、`GET /api/sync/snapshot/info`、`POST /api/sync/snapshot/export|import` 与数据中心操作面板），支持将全市场清洗后的 `stocks.parquet` + `bars.parquet` 导出为 `.tar.gz` 挂至 GitHub Release；新部署首次启动若本地无行情则自动下载导入基线包，后续仅需手动执行一次差量补齐。
 - **修复实盘选股清单与多源行情拉取**：修复 `create_ipv4_client` 代理环境变量失效与东方财富 `clist/get` 单页上限 100 截断分页问题；新增新浪全市场清单分页抓取并切换新浪日线至可用接口（`money.finance.sina.com.cn`）；优化 BaoStock `query_stock_basic` 与超时策略，统一空异常类名展示及无数据时 K 线弹窗引导提示。
 - **变更记录同步规范**：新增本变更记录文档并在 `AGENTS.md` 固化“每次改动后按日期倒序简洁记录至 `docs/CHANGELOG.md`”的协作规范。

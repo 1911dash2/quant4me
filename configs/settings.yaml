@@ -6,7 +6,7 @@ sync:
   concurrency: 14
   chunk_size: 200
   auto_load_snapshot_on_startup: true
-  snapshot_url: https://github.com/1911dash2/quant4me/releases/latest/download/quant4me-data-snapshot.tar.gz
+  snapshot_url: https://github.com/1911dash2/quant4me/releases/download/data-latest/quant4me-data-snapshot.tar.gz
   provider_priority:
     - eastmoney
     - sina

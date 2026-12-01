@@ -10,9 +10,11 @@ from pathlib import Path
 import httpx
 import polars as pl
 import pytest
+import yaml
 from fastapi.testclient import TestClient
 
 from quant4me.api.app import create_app
+from quant4me.config import get_project_root, load_settings
 from quant4me.pipelines.snapshot_service import (
     download_and_import_snapshot,
     export_snapshot_archive,
@@ -210,3 +212,17 @@ def test_app_lifespan_auto_loads_local_snapshot_and_handles_missing_remote(tmp_p
         assert st["mode"] == "idle"
         assert st["errors"] == []
         assert client_b.get("/api/health").status_code == 200
+
+
+def test_env_overrides_provider_priority_and_workflow_yaml_valid(monkeypatch):
+    monkeypatch.setenv("QUANT4ME_PROVIDER_PRIORITY", "sina, tencent, eastmoney")
+    monkeypatch.setenv("QUANT4ME_SYNC_CONCURRENCY", "16")
+    settings = load_settings(get_project_root())
+    assert settings.sync.provider_priority == ["sina", "tencent", "eastmoney"]
+    assert settings.sync.concurrency == 16
+
+    wf_path = get_project_root() / ".github" / "workflows" / "snapshot.yml"
+    assert wf_path.exists()
+    wf = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
+    assert wf["permissions"]["contents"] == "write"
+    assert "build-snapshot" in wf["jobs"]

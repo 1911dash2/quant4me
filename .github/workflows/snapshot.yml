@@ -1,0 +1,111 @@
+name: Build & Publish Data Snapshot
+
+on:
+  workflow_dispatch:
+    inputs:
+      years:
+        description: "历史日线回溯年数"
+        type: choice
+        options:
+          - "3"
+          - "1"
+          - "2"
+          - "5"
+        default: "3"
+  # 如需每周六自动云端刷新一次基线快照，可取消下方注释
+  # schedule:
+  #   - cron: "0 10 * * 6"
+
+permissions:
+  contents: write
+
+jobs:
+  build-snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      TZ: Asia/Shanghai
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Set up Python environment
+        run: |
+          uv venv --python 3.13 .venv
+          uv pip install --python .venv/bin/python3 -e .
+
+      - name: Probe fastest reachable providers from cloud runner
+        run: |
+          .venv/bin/python3 - <<'PY'
+          import asyncio, datetime as dt, os
+          from quant4me.providers.eastmoney import EastmoneyProvider
+          from quant4me.providers.sina import SinaProvider
+          from quant4me.providers.tencent import TencentProvider
+
+          async def probe():
+              start = dt.date(2025, 1, 1)
+              end = dt.date.today()
+              candidates = [
+                  ("eastmoney", EastmoneyProvider(timeout=4.0)),
+                  ("tencent", TencentProvider(timeout=5.0)),
+                  ("sina", SinaProvider(timeout=5.0)),
+              ]
+              healthy = []
+              for name, prov in candidates:
+                  try:
+                      df = await prov.fetch_daily_bars("000001.SZ", start, end)
+                      print(f"probe {name}: rows={df.height}")
+                      if df.height > 50:
+                          healthy.append(name)
+                  except Exception as exc:
+                      print(f"probe {name}: failed ({type(exc).__name__}: {exc})")
+              prio = healthy if healthy else ["sina", "tencent", "eastmoney"]
+              env_file = os.environ.get("GITHUB_ENV")
+              if env_file:
+                  with open(env_file, "a", encoding="utf-8") as f:
+                      f.write(f"QUANT4ME_PROVIDER_PRIORITY={','.join(prio)}\n")
+                      f.write("QUANT4ME_SYNC_CONCURRENCY=16\n")
+              print("Selected provider_priority:", prio)
+
+          asyncio.run(probe())
+          PY
+
+      - name: Sync full A-share market and export snapshot
+        run: |
+          YEARS="${{ inputs.years || '3' }}"
+          .venv/bin/quant4me sync --progressive --years "$YEARS"
+          .venv/bin/quant4me check-data --clean
+          .venv/bin/quant4me snapshot export --output data/snapshots/quant4me-data-snapshot.tar.gz
+
+          .venv/bin/python3 - <<'PY'
+          import json, tarfile
+          from pathlib import Path
+
+          archive = Path("data/snapshots/quant4me-data-snapshot.tar.gz")
+          assert archive.exists(), "snapshot archive missing"
+          with tarfile.open(archive, "r:gz") as tar:
+              manifest = json.loads(tar.extractfile("manifest.json").read().decode("utf-8"))
+          print("Snapshot manifest:", manifest)
+          assert manifest["synced_stocks"] >= 4000, (
+              f"Expected >= 4000 synced stocks, got {manifest['synced_stocks']}"
+          )
+          PY
+
+      - name: Publish snapshot to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="data-latest"
+          TITLE="A-Share Baseline Data Snapshot (${{ inputs.years || '3' }}Y)"
+          ARCHIVE="data/snapshots/quant4me-data-snapshot.tar.gz"
+          NOTES="Automated cloud baseline snapshot built on $(date '+%Y-%m-%d %H:%M:%S %Z') for \`quant4me\` automatic bootstrap."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ARCHIVE" --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$ARCHIVE" --target "${{ github.sha }}" --title "$TITLE" --notes "$NOTES"
+          fi
