@@ -15,9 +15,13 @@ interface Props {
   selectedPresetName: string;
   params: Record<string, any>;
   universe: UniverseConfig;
+  symbolsText?: string;
   panelMode?: "screener" | "evaluator";
+  screenScope?: "single" | "range";
   tradeDates?: string[];
   targetDate?: string;
+  screenStartDate?: string;
+  screenEndDate?: string;
   evalStartDate?: string;
   evalEndDate?: string;
   running: boolean;
@@ -26,9 +30,14 @@ interface Props {
   onSelectStrategy: (strategyId: string) => void;
   onChangeParams: (next: Record<string, any>) => void;
   onChangeUniverse: (next: UniverseConfig) => void;
+  onChangeSymbolsText?: (text: string) => void;
+  onChangeScreenScope?: (scope: "single" | "range") => void;
   onChangeTargetDate?: (d: string) => void;
+  onChangeScreenStartDate?: (d: string) => void;
+  onChangeScreenEndDate?: (d: string) => void;
   onChangeEvalStartDate?: (d: string) => void;
   onChangeEvalEndDate?: (d: string) => void;
+  onQuickKline?: () => void;
   onRun: () => void;
   onSavePreset: () => void;
   onSaveAsPreset?: (displayName: string) => void;
@@ -44,9 +53,13 @@ export const StrategyConfigPanel: React.FC<Props> = ({
   selectedPresetName,
   params,
   universe,
+  symbolsText = "",
   panelMode = "screener",
+  screenScope = "single",
   tradeDates = [],
   targetDate = "",
+  screenStartDate = "",
+  screenEndDate = "",
   evalStartDate = "",
   evalEndDate = "",
   running,
@@ -55,9 +68,14 @@ export const StrategyConfigPanel: React.FC<Props> = ({
   onSelectStrategy,
   onChangeParams,
   onChangeUniverse,
+  onChangeSymbolsText,
+  onChangeScreenScope,
   onChangeTargetDate,
+  onChangeScreenStartDate,
+  onChangeScreenEndDate,
   onChangeEvalStartDate,
   onChangeEvalEndDate,
+  onQuickKline,
   onRun,
   onSavePreset,
   onSaveAsPreset,
@@ -446,26 +464,98 @@ export const StrategyConfigPanel: React.FC<Props> = ({
           />
           <span className="text-slate-500">(0=含新股)</span>
         </div>
+
+        {onChangeSymbolsText && (
+          <div className="pt-1">
+            <label className="mb-1 block text-xs text-slate-400">
+              限定标的代码（逗号分隔，留空扫全池）
+            </label>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                placeholder="如 600519,000001"
+                value={symbolsText}
+                onChange={(e) => onChangeSymbolsText(e.target.value)}
+                className="flex-1 rounded border border-slate-700 bg-slate-950 px-2 py-1 font-mono text-xs text-white"
+              />
+              {onQuickKline && (
+                <button
+                  type="button"
+                  onClick={onQuickKline}
+                  className="rounded border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs font-medium text-sky-400 hover:bg-slate-700"
+                >
+                  看K线
+                </button>
+              )}
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Mode-specific Date & Run Action */}
       {panelMode === "screener" ? (
         <div className="space-y-2.5 border-t border-slate-800 pt-3">
-          <div>
-            <label className="mb-1 block text-xs text-slate-400">选股基准收盘日</label>
-            <select
-              value={targetDate}
-              onChange={(e) => onChangeTargetDate?.(e.target.value)}
-              className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
-            >
-              {tradeDates.length === 0 && <option value="">暂无本地交易日数据</option>}
-              {tradeDates.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
-          </div>
+          {onChangeScreenScope && (
+            <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-1 text-xs">
+              <button
+                type="button"
+                onClick={() => onChangeScreenScope("single")}
+                className={`flex-1 rounded-md py-1 font-medium transition ${
+                  screenScope === "single" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                单日截面
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeScreenScope("range")}
+                className={`flex-1 rounded-md py-1 font-medium transition ${
+                  screenScope === "range" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+                }`}
+              >
+                区间异动扫描
+              </button>
+            </div>
+          )}
+
+          {screenScope === "single" ? (
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">选股基准收盘日</label>
+              <select
+                value={targetDate}
+                onChange={(e) => onChangeTargetDate?.(e.target.value)}
+                className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+              >
+                {tradeDates.length === 0 && <option value="">暂无本地交易日数据</option>}
+                {tradeDates.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">扫描起始日</label>
+                <input
+                  type="date"
+                  value={screenStartDate}
+                  onChange={(e) => onChangeScreenStartDate?.(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs text-slate-400">扫描截止日</label>
+                <input
+                  type="date"
+                  value={screenEndDate}
+                  onChange={(e) => onChangeScreenEndDate?.(e.target.value)}
+                  className="w-full rounded-lg border border-slate-700 bg-slate-950 px-2 py-1.5 text-xs text-white"
+                />
+              </div>
+            </div>
+          )}
 
           <button
             type="button"
@@ -478,6 +568,34 @@ export const StrategyConfigPanel: React.FC<Props> = ({
         </div>
       ) : (
         <div className="space-y-2.5 border-t border-slate-800 pt-3">
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { label: "近半年", days: 182 },
+              { label: "近1年", days: 365 },
+              { label: "近3年", days: 1095 },
+              { label: "全历史", days: 0 },
+            ].map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                onClick={() => {
+                  if (!q.days) {
+                    onChangeEvalStartDate?.("");
+                    onChangeEvalEndDate?.("");
+                  } else {
+                    const endStr = tradeDates[0] || new Date().toISOString().slice(0, 10);
+                    const d = new Date(endStr);
+                    d.setDate(d.getDate() - q.days);
+                    onChangeEvalStartDate?.(d.toISOString().slice(0, 10));
+                    onChangeEvalEndDate?.(endStr);
+                  }
+                }}
+                className="rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-300 hover:bg-slate-700"
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
           <div className="grid grid-cols-2 gap-2">
             <div>
               <label className="mb-1 block text-xs text-slate-400">回测起始日</label>

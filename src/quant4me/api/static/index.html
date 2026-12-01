@@ -206,18 +206,45 @@
                 <input type="number" id="minListedDays" min="0" value="0" style="width:76px;" />
                 <span style="font-size:11px;color:var(--muted);">(0=含新股)</span>
               </div>
+              <div style="margin-top:10px;">
+                <label class="label">限定标的代码（逗号分隔，留空扫全池）</label>
+                <div class="row" style="gap:6px;">
+                  <input type="text" id="filterSymbolsInput" placeholder="如 600519,000001" style="flex:1;" />
+                  <button type="button" id="btnQuickKline" class="btn" style="padding:6px 8px;white-space:nowrap;color:#38bdf8;" title="直接打开第一只标的的区间异动 K 线">看K线</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <div id="screenerActionBox" style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
-            <div>
+            <div class="seg">
+              <button type="button" id="scopeSingleBtn" class="active">单日截面</button>
+              <button type="button" id="scopeRangeBtn">区间异动扫描</button>
+            </div>
+            <div id="screenSingleBox">
               <label class="label">选股基准收盘日</label>
               <select id="targetDateSelect"></select>
+            </div>
+            <div id="screenRangeBox" class="hidden" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+              <div>
+                <label class="label">扫描起始日</label>
+                <input type="date" id="screenStartDate" />
+              </div>
+              <div>
+                <label class="label">扫描截止日</label>
+                <input type="date" id="screenEndDate" />
+              </div>
             </div>
             <button type="button" id="btnRunScreen" class="btn btn-primary" style="width:100%;">立即执行选股</button>
           </div>
 
           <div id="evaluatorActionBox" class="hidden" style="border-top:1px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:10px;">
+            <div class="row" style="flex-wrap:wrap;gap:5px;">
+              <button type="button" class="btn eval-quick" data-days="182" style="padding:4px 8px;font-size:11px;">近半年</button>
+              <button type="button" class="btn eval-quick" data-days="365" style="padding:4px 8px;font-size:11px;">近1年</button>
+              <button type="button" class="btn eval-quick" data-days="1095" style="padding:4px 8px;font-size:11px;">近3年</button>
+              <button type="button" class="btn eval-quick" data-days="0" style="padding:4px 8px;font-size:11px;">全历史</button>
+            </div>
             <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
               <div>
                 <label class="label">回测起始日</label>
@@ -252,6 +279,7 @@
             <table>
               <thead>
                 <tr>
+                  <th>触发日期</th>
                   <th>代码 / 名称</th>
                   <th>板块</th>
                   <th class="sortable" data-sort="close">收盘价 ↕</th>
@@ -263,7 +291,7 @@
                 </tr>
               </thead>
               <tbody id="hitsTableBody">
-                <tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted);">加载中...</td></tr>
+                <tr><td colspan="9" style="text-align:center;padding:40px;color:var(--muted);">加载中...</td></tr>
               </tbody>
             </table>
           </div>
@@ -439,9 +467,22 @@
           <b style="font-size:16px;color:#fff;" id="kmTitle">-</b>
           <span class="badge" id="kmBoard"></span>
           <span class="badge badge-hit" id="kmRule"></span>
+          <span class="badge" style="background:rgba(56,189,248,0.16);color:#38bdf8;" id="kmSignalCount">区间 0 次异动</span>
           <span style="font-size:12px;color:var(--muted);" id="kmDates"></span>
         </div>
-        <div class="row">
+        <div class="row" style="flex-wrap:wrap;">
+          <select id="kmRangeSelect" style="width:142px;padding:5px 8px;">
+            <option value="focus">聚焦信号附近</option>
+            <option value="125" selected>近半年 K 线</option>
+            <option value="250">近 1 年 K 线</option>
+            <option value="750">近 3 年 K 线</option>
+            <option value="custom">自定义区间</option>
+          </select>
+          <div id="kmCustomRange" class="row hidden" style="gap:5px;">
+            <input type="date" id="kmStartDate" style="width:128px;padding:4px 6px;" />
+            <input type="date" id="kmEndDate" style="width:128px;padding:4px 6px;" />
+            <button type="button" class="btn" id="kmApplyRangeBtn" style="padding:5px 8px;">刷新</button>
+          </div>
           <div class="seg">
             <button type="button" id="adjNoneBtn" class="active">不复权</button>
             <button type="button" id="adjQfqBtn">前复权</button>
@@ -449,6 +490,7 @@
           <button type="button" class="btn" id="kmCloseBtn">关闭</button>
         </div>
       </div>
+      <div id="kmSignalStrip" style="padding:8px 18px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;max-height:76px;overflow-y:auto;background:var(--panel2);"></div>
       <div class="canvas-wrap">
         <canvas id="klineCanvas" width="1020" height="500"></canvas>
         <div class="kline-tip" id="klineTip"></div>
@@ -473,13 +515,14 @@
       universe: { exclude_suspended: true, exclude_st: false, min_listed_days: 0, boards: [...ALL_BOARDS] },
       tradeDates: [],
       targetDate: "",
+      screenScope: "single",
       screenResult: null,
       sortField: "volume_ratio",
       sortDesc: true,
       activeSignal: null,
       klineAdjust: "none",
+      klineRangeMode: "125",
       klineData: null,
-      klineViewCount: 75,
       syncPoll: null,
     };
 
@@ -675,11 +718,11 @@
       rows.sort((a, b) => (state.sortDesc ? b[state.sortField] - a[state.sortField] : a[state.sortField] - b[state.sortField]));
 
       if (!state.tradeDates.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:44px;color:var(--muted);">本地仓库暂无行情数据，请切换到「数据管理中心」一键加载演示数据或同步真实股票。</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:44px;color:var(--muted);">本地仓库暂无行情数据，请切换到「数据管理中心」一键加载演示数据或同步真实股票。</td></tr>`;
         return;
       }
       if (!rows.length) {
-        tbody.innerHTML = `<tr><td colspan="8" style="text-align:center;padding:40px;color:var(--muted);">当前条件下暂无命中标的。</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;padding:40px;color:var(--muted);">当前条件下暂无命中标的。</td></tr>`;
         return;
       }
       tbody.innerHTML = "";
@@ -687,6 +730,7 @@
         const tr = document.createElement("tr");
         const pctCls = h.pct_chg > 0 ? "up" : h.pct_chg < 0 ? "down" : "";
         tr.innerHTML = `
+          <td class="mono" style="color:#cbd5e1;">${h.trade_date}</td>
           <td>
             <div><b>${h.name}</b>${h.is_st ? '<span class="badge badge-st">ST</span>' : ""}</div>
             <div class="mono" style="font-size:11px;color:var(--muted);">${h.symbol}</div>
@@ -711,6 +755,60 @@
       });
     }
 
+    function getScopedSymbols() {
+      return ($("filterSymbolsInput").value || "")
+        .split(/[\s,，]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+
+    $("scopeSingleBtn").onclick = () => {
+      state.screenScope = "single";
+      $("scopeSingleBtn").classList.add("active");
+      $("scopeRangeBtn").classList.remove("active");
+      $("screenSingleBox").classList.remove("hidden");
+      $("screenRangeBox").classList.add("hidden");
+    };
+    $("scopeRangeBtn").onclick = () => {
+      state.screenScope = "range";
+      $("scopeRangeBtn").classList.add("active");
+      $("scopeSingleBtn").classList.remove("active");
+      $("screenRangeBox").classList.remove("hidden");
+      $("screenSingleBox").classList.add("hidden");
+      if (!$("screenEndDate").value && state.targetDate) {
+        $("screenEndDate").value = state.targetDate;
+      }
+      if (!$("screenStartDate").value && $("screenEndDate").value) {
+        const endD = new Date($("screenEndDate").value);
+        endD.setDate(endD.getDate() - 30);
+        $("screenStartDate").value = endD.toISOString().slice(0, 10);
+      }
+    };
+    $("btnQuickKline").onclick = () => {
+      const syms = getScopedSymbols();
+      if (!syms.length) return showToast("请先在左侧输入股票代码（如 600519）");
+      openKlineModal({
+        symbol: syms[0], name: syms[0], anchorDate: "",
+        triggerDate: "", offsetDays: 0, volumeRatio: 0, matchedRule: "区间全量异动",
+      });
+    };
+    document.querySelectorAll(".eval-quick").forEach((btn) => {
+      btn.onclick = () => {
+        const days = Number(btn.dataset.days || "0");
+        if (!days) {
+          $("evalStart").value = "";
+          $("evalEnd").value = "";
+        } else {
+          const endStr = state.tradeDates[0] || new Date().toISOString().slice(0, 10);
+          const d = new Date(endStr);
+          d.setDate(d.getDate() - days);
+          $("evalStart").value = d.toISOString().slice(0, 10);
+          $("evalEnd").value = endStr;
+        }
+        runEvaluate();
+      };
+    });
+
     $("hitSearch").oninput = renderHitsTable;
     document.querySelectorAll("th.sortable").forEach((th) => {
       th.onclick = () => {
@@ -725,17 +823,24 @@
       const btn = $("btnRunScreen");
       btn.disabled = true; btn.textContent = "扫描中...";
       try {
+        const syms = getScopedSymbols();
+        const isRange = state.screenScope === "range";
         const res = await apiFetch("/api/screen", {
           method: "POST",
           body: JSON.stringify({
             strategy_id: state.strategyId,
             params: state.params,
             universe: state.universe,
-            target_date: state.targetDate || null,
+            target_date: isRange ? null : (state.targetDate || null),
+            start_date: isRange ? ($("screenStartDate").value || null) : null,
+            end_date: isRange ? ($("screenEndDate").value || null) : null,
+            symbols: syms,
           }),
         });
         state.screenResult = res;
-        $("resDate").textContent = res.target_date || "-";
+        $("resDate").textContent = (res.start_date && res.end_date && res.start_date !== res.end_date)
+          ? `${res.start_date} ~ ${res.end_date}`
+          : (res.target_date || "-");
         $("resCandidates").textContent = res.total_candidates;
         $("resHitCount").textContent = res.hit_count;
         $("resElapsed").textContent = `耗时 ${res.elapsed_ms} ms`;
@@ -850,6 +955,7 @@
             universe: state.universe,
             start_date: $("evalStart").value || null,
             end_date: $("evalEnd").value || null,
+            symbols: getScopedSymbols(),
           }),
         });
         $("evalSummaryTitle").textContent = `月度信号触发分布（总信号 ${res.total_signals} 次 · ${res.elapsed_ms} ms）`;
@@ -1046,26 +1152,99 @@
       renderSyncStatus(st);
     };
 
-    // CANVAS K-LINE MODAL
+    // CANVAS K-LINE MODAL (multi-signal interval inspection)
+    function updateKlineHeader() {
+      const sig = state.activeSignal;
+      if (!sig) return;
+      $("kmTitle").textContent = `${sig.name || sig.symbol} (${sig.symbol})`;
+      $("kmRule").textContent = sig.matchedRule || "区间全量异动";
+      $("kmDates").innerHTML = sig.triggerDate
+        ? `聚焦 T: <b style="color:#f59e0b">${sig.anchorDate}</b> → <b style="color:#ef4444">${sig.triggerDate}</b>`
+        : "区间全量信号标记";
+    }
+
+    function renderSignalStrip() {
+      const strip = $("kmSignalStrip");
+      const signals = (state.klineData && state.klineData.signals) || [];
+      $("kmSignalCount").textContent = `区间命中 ${signals.length} 次异动`;
+      if (!signals.length) {
+        strip.innerHTML = `<span style="font-size:11px;color:var(--muted);">当前 K 线区间内暂无符合该策略参数的触发信号</span>`;
+        return;
+      }
+      strip.innerHTML = "";
+      signals.forEach((s) => {
+        const isActive = state.activeSignal && state.activeSignal.triggerDate === s.trade_date;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "chip" + (isActive ? " on" : "");
+        btn.style.fontSize = "11px";
+        btn.textContent = `${s.trade_date} · T+${s.offset_days} ${s.volume_ratio.toFixed(1)}x`;
+        btn.onclick = () => {
+          state.activeSignal = {
+            ...state.activeSignal,
+            anchorDate: s.anchor_date,
+            triggerDate: s.trade_date,
+            offsetDays: s.offset_days,
+            volumeRatio: s.volume_ratio,
+            matchedRule: s.matched_rule,
+          };
+          updateKlineHeader();
+          renderSignalStrip();
+          drawKlineCanvas(null);
+        };
+        strip.appendChild(btn);
+      });
+    }
+
     async function openKlineModal(sig) {
       state.activeSignal = sig;
-      state.klineViewCount = 75;
+      state.klineRangeMode = sig.centerDate ? "focus" : "125";
+      $("kmRangeSelect").value = state.klineRangeMode;
+      $("kmCustomRange").classList.add("hidden");
       $("klineModal").classList.add("open");
-      $("kmTitle").textContent = `${sig.name || sig.symbol} (${sig.symbol})`;
-      $("kmRule").textContent = sig.matchedRule;
-      $("kmDates").innerHTML = `基准日 T: <b style="color:#f59e0b">${sig.anchorDate}</b> → 触发日: <b style="color:#ef4444">${sig.triggerDate}</b>`;
+      updateKlineHeader();
       await loadAndDrawKline();
     }
 
     async function loadAndDrawKline() {
       if (!state.activeSignal) return;
       const sig = state.activeSignal;
-      const q = new URLSearchParams({ adjust: state.klineAdjust, limit: "140" });
-      if (sig.centerDate) q.set("center_date", sig.centerDate);
-      const data = await apiFetch(`/api/stocks/${encodeURIComponent(sig.symbol)}/kline?${q.toString()}`);
+      const mode = state.klineRangeMode;
+      const payload = {
+        strategy_id: state.strategyId,
+        params: state.params,
+        universe: state.universe,
+        adjust: state.klineAdjust,
+        limit: mode === "focus" ? 120 : (mode === "custom" ? 1500 : Number(mode) || 125),
+        center_date: mode === "focus" ? (sig.centerDate || sig.triggerDate || null) : null,
+        start_date: mode === "custom" ? ($("kmStartDate").value || null) : null,
+        end_date: mode === "custom" ? ($("kmEndDate").value || null) : null,
+      };
+      const data = await apiFetch(`/api/stocks/${encodeURIComponent(sig.symbol)}/signals-kline`, {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
       state.klineData = data;
       $("kmBoard").textContent = data.stock.board_label || data.stock.board;
-      drawKlineCanvas();
+      $("kmTitle").textContent = `${data.stock.name || data.stock.symbol} (${data.stock.symbol})`;
+      const sigs = data.signals || [];
+      if (sigs.length && (!sig.triggerDate || !sigs.some((x) => x.trade_date === sig.triggerDate))) {
+        const last = sigs[sigs.length - 1];
+        state.activeSignal = {
+          ...sig,
+          name: data.stock.name,
+          anchorDate: last.anchor_date,
+          triggerDate: last.trade_date,
+          offsetDays: last.offset_days,
+          volumeRatio: last.volume_ratio,
+          matchedRule: last.matched_rule,
+        };
+      }
+      if (data.start_date && !$("kmStartDate").value) $("kmStartDate").value = data.start_date;
+      if (data.end_date && !$("kmEndDate").value) $("kmEndDate").value = data.end_date;
+      updateKlineHeader();
+      renderSignalStrip();
+      drawKlineCanvas(null);
     }
 
     function drawKlineCanvas(hoverIdx = null) {
@@ -1080,14 +1259,16 @@
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, W, H);
 
-      const allBars = (state.klineData && state.klineData.bars) || [];
-      const bars = allBars.slice(-Math.min(allBars.length, state.klineViewCount));
+      const bars = (state.klineData && state.klineData.bars) || [];
       if (!bars.length) return;
+      const allSignals = (state.klineData && state.klineData.signals) || [];
+      const signalByDate = new Map(allSignals.map((s) => [s.trade_date, s]));
+      const anchorDatesSet = new Set(allSignals.map((s) => s.anchor_date));
 
       const padL = 56, padR = 16, padT = 32, priceH = 290, gapY = 30, volH = 110;
       const chartW = W - padL - padR;
       const step = chartW / bars.length;
-      const bodyW = Math.max(2, Math.min(12, step * 0.65));
+      const bodyW = Math.max(1.5, Math.min(12, step * 0.65));
 
       let minP = Infinity, maxP = -Infinity, maxV = 1;
       bars.forEach((b) => {
@@ -1112,7 +1293,6 @@
         ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
         ctx.fillText(pVal.toFixed(2), 6, y + 4);
       }
-      // Vol grid
       ctx.beginPath(); ctx.moveTo(padL, volTop); ctx.lineTo(W - padR, volTop); ctx.stroke();
       ctx.fillText(`${(maxV / 10000).toFixed(1)}万手`, 4, volTop + 12);
 
@@ -1124,24 +1304,20 @@
         ctx.strokeStyle = col;
         ctx.fillStyle = col;
 
-        // Wick
         ctx.beginPath();
         ctx.moveTo(cx, yPrice(b.high));
         ctx.lineTo(cx, yPrice(b.low));
         ctx.stroke();
 
-        // Body
         const yO = yPrice(b.open);
         const yC = yPrice(b.close);
         const top = Math.min(yO, yC);
         const h = Math.max(1.5, Math.abs(yC - yO));
         ctx.fillRect(cx - bodyW / 2, top, bodyW, h);
 
-        // Volume bar
         const vy = yVol(b.volume);
         ctx.fillRect(cx - bodyW / 2, vy, bodyW, Math.max(1, volTop + volH - vy));
 
-        // X dates
         if (i % Math.max(1, Math.floor(bars.length / 6)) === 0 || i === bars.length - 1) {
           ctx.fillStyle = "#64748b";
           ctx.fillText(b.trade_date.slice(2), Math.min(W - 65, cx - 20), volTop + volH + 18);
@@ -1165,9 +1341,32 @@
       drawMa("ma10", "#38bdf8");
       drawMa("ma20", "#c084fc");
 
-      // Anchor [T] & Trigger [T+k] pins
-      const sig = state.activeSignal;
+      // Mark ALL interval anchor & trigger signals
+      const sig = state.activeSignal || {};
+      bars.forEach((b, idx) => {
+        const cx = padL + idx * step + step / 2;
+        const s = signalByDate.get(b.trade_date);
+        const isAnchor = anchorDatesSet.has(b.trade_date);
+        if (isAnchor && b.trade_date !== sig.anchorDate) {
+          ctx.fillStyle = "#f59e0b";
+          ctx.beginPath(); ctx.arc(cx, Math.max(14, yPrice(b.high) - 8), 3, 0, Math.PI * 2); ctx.fill();
+        }
+        if (s && b.trade_date !== sig.triggerDate) {
+          const py = Math.max(16, yPrice(b.high) - 12);
+          ctx.fillStyle = "#ef4444";
+          ctx.beginPath(); ctx.arc(cx, py, 4, 0, Math.PI * 2); ctx.fill();
+          if (step >= 10) {
+            ctx.font = "bold 9px sans-serif";
+            ctx.fillText(`${s.volume_ratio.toFixed(1)}x`, cx - 10, Math.max(11, py - 6));
+          }
+          const vy = Math.max(volTop + 8, yVol(b.volume) - 6);
+          ctx.beginPath(); ctx.arc(cx, vy, 3.5, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+
+      // Highlight focused [T] & [T+k] pins
       const drawPin = (dateStr, text, bgColor, textColor) => {
+        if (!dateStr) return;
         const idx = bars.findIndex((b) => b.trade_date === dateStr);
         if (idx < 0) return;
         const b = bars[idx];
@@ -1182,15 +1381,14 @@
         ctx.strokeStyle = bgColor;
         ctx.beginPath(); ctx.moveTo(cx, py + 8); ctx.lineTo(cx, yPrice(b.high) - 2); ctx.stroke();
 
-        // Also marker above volume bar
         const vy = Math.max(volTop + 14, yVol(b.volume) - 16);
         ctx.fillStyle = bgColor;
         ctx.fillRect(cx - tw / 2, vy - 10, tw, 16);
         ctx.fillStyle = textColor;
         ctx.fillText(text, cx - tw / 2 + 6, vy + 2);
       };
-      drawPin(sig.anchorDate, "T 基准", "#f59e0b", "#0f172a");
-      drawPin(sig.triggerDate, `T+${sig.offsetDays} ${sig.volumeRatio.toFixed(1)}x`, "#ef4444", "#ffffff");
+      if (sig.anchorDate) drawPin(sig.anchorDate, "T 基准", "#f59e0b", "#0f172a");
+      if (sig.triggerDate) drawPin(sig.triggerDate, `T+${sig.offsetDays} ${sig.volumeRatio.toFixed(1)}x`, "#ef4444", "#ffffff");
 
       // Legend
       ctx.font = "11px sans-serif";
@@ -1199,7 +1397,7 @@
         ctx.fillText(lbl, padL + i * 52, 16);
       });
 
-      // Crosshair
+      // Crosshair + signal tooltip
       if (hoverIdx !== null && bars[hoverIdx]) {
         const b = bars[hoverIdx];
         const cx = padL + hoverIdx * step + step / 2;
@@ -1210,10 +1408,15 @@
         const tip = $("klineTip");
         tip.style.display = "block";
         const cls = b.pct_chg >= 0 ? "up" : "down";
+        const hitS = signalByDate.get(b.trade_date);
+        const sigNote = hitS
+          ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #334155;color:#fcd34d;">★ 触发: ${hitS.matched_rule} (T=${hitS.anchor_date})<br/>T+1: ${hitS.fwd_ret_1 ?? "-"}% · T+3: ${hitS.fwd_ret_3 ?? "-"}% · T+5: ${hitS.fwd_ret_5 ?? "-"}% · T+10: ${hitS.fwd_ret_10 ?? "-"}%</div>`
+          : (anchorDatesSet.has(b.trade_date) ? `<div style="margin-top:3px;color:#f59e0b;">● 某次异动基准日 T</div>` : "");
         tip.innerHTML = `
           <div><b>${b.trade_date}</b></div>
           <div>开 ${b.open.toFixed(2)} 高 ${b.high.toFixed(2)} 低 ${b.low.toFixed(2)} 收 ${b.close.toFixed(2)}</div>
           <div>涨幅 <span class="${cls}">${b.pct_chg > 0 ? "+" : ""}${b.pct_chg.toFixed(2)}%</span> · 量 ${(b.volume / 10000).toFixed(2)}万手 · 额 ${(b.amount / 1e8).toFixed(2)}亿</div>
+          ${sigNote}
         `;
       } else {
         $("klineTip").style.display = "none";
@@ -1221,8 +1424,7 @@
     }
 
     $("klineCanvas").onmousemove = (e) => {
-      const allBars = (state.klineData && state.klineData.bars) || [];
-      const bars = allBars.slice(-Math.min(allBars.length, state.klineViewCount));
+      const bars = (state.klineData && state.klineData.bars) || [];
       if (!bars.length) return;
       const rect = e.target.getBoundingClientRect();
       const x = e.clientX - rect.left;
@@ -1233,11 +1435,12 @@
       else drawKlineCanvas(null);
     };
     $("klineCanvas").onmouseleave = () => drawKlineCanvas(null);
-    $("klineCanvas").onwheel = (e) => {
-      e.preventDefault();
-      state.klineViewCount = Math.max(25, Math.min(140, state.klineViewCount + (e.deltaY > 0 ? 10 : -10)));
-      drawKlineCanvas(null);
+    $("kmRangeSelect").onchange = async () => {
+      state.klineRangeMode = $("kmRangeSelect").value;
+      $("kmCustomRange").classList.toggle("hidden", state.klineRangeMode !== "custom");
+      if (state.klineRangeMode !== "custom") await loadAndDrawKline();
     };
+    $("kmApplyRangeBtn").onclick = () => loadAndDrawKline();
 
     $("adjNoneBtn").onclick = async () => {
       state.klineAdjust = "none";

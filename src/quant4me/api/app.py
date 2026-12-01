@@ -51,6 +51,10 @@ class ScreenRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     universe: dict[str, Any] = Field(default_factory=dict)
     target_date: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+    symbols: list[str] = Field(default_factory=list)
+    limit: int = Field(default=1000, ge=1, le=5000)
 
 
 class EvaluateRequest(BaseModel):
@@ -59,6 +63,19 @@ class EvaluateRequest(BaseModel):
     universe: dict[str, Any] = Field(default_factory=dict)
     start_date: str | None = None
     end_date: str | None = None
+    symbols: list[str] = Field(default_factory=list)
+    limit: int = Field(default=500, ge=1, le=2000)
+
+
+class StockSignalsKlineRequest(BaseModel):
+    strategy_id: str = "volume_surge"
+    params: dict[str, Any] = Field(default_factory=dict)
+    universe: dict[str, Any] = Field(default_factory=dict)
+    adjust: Literal["none", "qfq"] = "none"
+    start_date: str | None = None
+    end_date: str | None = None
+    center_date: str | None = None
+    limit: int = Field(default=250, ge=20, le=2500)
 
 
 class PresetSaveRequest(BaseModel):
@@ -214,6 +231,10 @@ def create_app(
                 params_dict=req.params,
                 universe_dict=req.universe,
                 target_date=req.target_date,
+                start_date=req.start_date,
+                end_date=req.end_date,
+                symbols=req.symbols or None,
+                limit=req.limit,
             )
             return res.model_dump()
         except Exception as exc:
@@ -229,6 +250,8 @@ def create_app(
                 universe_config=universe,
                 start_date=req.start_date,
                 end_date=req.end_date,
+                symbols=req.symbols or None,
+                limit=req.limit,
             )
             return res.model_dump()
         except Exception as exc:
@@ -254,17 +277,38 @@ def create_app(
     async def stock_kline(
         symbol: str,
         adjust: Literal["none", "qfq"] = "none",
-        limit: int = Query(default=160, ge=20, le=600),
+        limit: int = Query(default=160, ge=20, le=2500),
+        start_date: str | None = None,
         end_date: str | None = None,
         center_date: str | None = None,
     ) -> dict[str, Any]:
         return repo.get_stock_kline(
             symbol=symbol,
+            start_date=start_date,
             end_date=end_date,
             center_date=center_date,
             limit=limit,
             adjust=adjust,
         )
+
+    @app.post("/api/stocks/{symbol}/signals-kline")
+    async def stock_signals_kline(
+        symbol: str, req: StockSignalsKlineRequest
+    ) -> dict[str, Any]:
+        try:
+            return evaluator.inspect_stock_signals_kline(
+                symbol=symbol,
+                strategy_id=req.strategy_id,
+                params_dict=req.params,
+                universe_dict=req.universe,
+                start_date=req.start_date,
+                end_date=req.end_date,
+                center_date=req.center_date,
+                limit=req.limit,
+                adjust=req.adjust,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     dist_dir = root / "web" / "dist"
     static_fallback = Path(__file__).resolve().parent / "static"

@@ -19,8 +19,12 @@ interface Props {
   selectedPresetName: string;
   params: Record<string, any>;
   universe: UniverseConfig;
+  symbolsText: string;
+  screenScope: "single" | "range";
   tradeDates: string[];
   targetDate: string;
+  screenStartDate: string;
+  screenEndDate: string;
   screenResult: ScreenResponse | null;
   running: boolean;
   saving: boolean;
@@ -28,7 +32,12 @@ interface Props {
   onSelectStrategy: (id: string) => void;
   onChangeParams: (next: Record<string, any>) => void;
   onChangeUniverse: (next: UniverseConfig) => void;
+  onChangeSymbolsText: (text: string) => void;
+  onChangeScreenScope: (scope: "single" | "range") => void;
   onChangeTargetDate: (d: string) => void;
+  onChangeScreenStartDate: (d: string) => void;
+  onChangeScreenEndDate: (d: string) => void;
+  onQuickKline: () => void;
   onRun: () => void;
   onSavePreset: () => void;
   onSaveAsPreset: (displayName: string) => void;
@@ -44,8 +53,12 @@ export const ScreenerPage: React.FC<Props> = ({
   selectedPresetName,
   params,
   universe,
+  symbolsText,
+  screenScope,
   tradeDates,
   targetDate,
+  screenStartDate,
+  screenEndDate,
   screenResult,
   running,
   saving,
@@ -53,7 +66,12 @@ export const ScreenerPage: React.FC<Props> = ({
   onSelectStrategy,
   onChangeParams,
   onChangeUniverse,
+  onChangeSymbolsText,
+  onChangeScreenScope,
   onChangeTargetDate,
+  onChangeScreenStartDate,
+  onChangeScreenEndDate,
+  onQuickKline,
   onRun,
   onSavePreset,
   onSaveAsPreset,
@@ -115,16 +133,25 @@ export const ScreenerPage: React.FC<Props> = ({
           selectedPresetName={selectedPresetName}
           params={params}
           universe={universe}
+          symbolsText={symbolsText}
           panelMode="screener"
+          screenScope={screenScope}
           tradeDates={tradeDates}
           targetDate={targetDate}
+          screenStartDate={screenStartDate}
+          screenEndDate={screenEndDate}
           running={running}
           saving={saving}
           onSelectPreset={onSelectPreset}
           onSelectStrategy={onSelectStrategy}
           onChangeParams={onChangeParams}
           onChangeUniverse={onChangeUniverse}
+          onChangeSymbolsText={onChangeSymbolsText}
+          onChangeScreenScope={onChangeScreenScope}
           onChangeTargetDate={onChangeTargetDate}
+          onChangeScreenStartDate={onChangeScreenStartDate}
+          onChangeScreenEndDate={onChangeScreenEndDate}
+          onQuickKline={onQuickKline}
           onRun={onRun}
           onSavePreset={onSavePreset}
           onSaveAsPreset={onSaveAsPreset}
@@ -137,9 +164,11 @@ export const ScreenerPage: React.FC<Props> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3">
           <div className="flex flex-wrap items-center gap-5 text-sm">
             <div>
-              <span className="text-xs text-slate-400">扫描日：</span>
+              <span className="text-xs text-slate-400">扫描区间：</span>
               <span className="font-mono font-semibold text-white">
-                {screenResult?.target_date || targetDate || "-"}
+                {screenResult?.start_date && screenResult?.end_date && screenResult.start_date !== screenResult.end_date
+                  ? `${screenResult.start_date} ~ ${screenResult.end_date}`
+                  : screenResult?.target_date || targetDate || "-"}
               </span>
             </div>
             <div>
@@ -205,7 +234,8 @@ export const ScreenerPage: React.FC<Props> = ({
               <table className="w-full text-left text-xs">
                 <thead className="border-b border-slate-800 bg-slate-950/70 text-slate-400">
                   <tr>
-                    <th className="px-4 py-3">代码 / 名称</th>
+                    <th className="px-4 py-3">触发日期</th>
+                    <th className="px-3 py-3">代码 / 名称</th>
                     <th className="px-3 py-3">板块</th>
                     <th
                       className="cursor-pointer px-3 py-3 hover:text-white"
@@ -239,7 +269,7 @@ export const ScreenerPage: React.FC<Props> = ({
                 <tbody className="divide-y divide-slate-800/70">
                   {filteredHits.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-16 text-center text-slate-500">
+                      <td colSpan={9} className="py-16 text-center text-slate-500">
                         {running ? "正在向量化扫描全市场..." : "当前参数与日期下暂无命中标的，可调整倍数或切换日期重试。"}
                       </td>
                     </tr>
@@ -253,7 +283,8 @@ export const ScreenerPage: React.FC<Props> = ({
                           onClick={() => handleSelectHit(h)}
                           className="cursor-pointer transition hover:bg-slate-800/60"
                         >
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-3 font-mono text-slate-300">{h.trade_date}</td>
+                          <td className="px-3 py-3">
                             <div className="flex items-center gap-2">
                               <span className="font-semibold text-white">{h.name}</span>
                               {h.is_st && (

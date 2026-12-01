@@ -56,6 +56,8 @@ export interface ScreenResponse {
   strategy_id: string;
   strategy_name: string;
   target_date: string;
+  start_date?: string;
+  end_date?: string;
   total_candidates: number;
   hit_count: number;
   elapsed_ms: number;
@@ -92,10 +94,21 @@ export interface HistoricalSignalRecord {
   close: number;
   pct_chg: number;
   volume_ratio: number;
+  anchor_volume?: number;
+  trigger_volume?: number;
   fwd_ret_1: number | null;
   fwd_ret_3: number | null;
   fwd_ret_5: number | null;
   fwd_ret_10: number | null;
+}
+
+export interface StockSignalsKlineResponse extends KlineResponse {
+  strategy_id: string;
+  strategy_name: string;
+  start_date: string;
+  end_date: string;
+  signal_count: number;
+  signals: HistoricalSignalRecord[];
 }
 
 export interface EvaluateResponse {

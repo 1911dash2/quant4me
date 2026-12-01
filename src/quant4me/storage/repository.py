@@ -480,6 +480,7 @@ class MarketRepository:
     def get_stock_kline(
         self,
         symbol: str,
+        start_date: str | None = None,
         end_date: str | None = None,
         center_date: str | None = None,
         limit: int = 160,
@@ -538,7 +539,15 @@ class MarketRepository:
             pl.col("close").rolling_mean(window_size=60).round(2).alias("ma60"),
         )
 
-        if center_date:
+        if start_date:
+            sd = dt.date.fromisoformat(start_date)
+            df = df.filter(pl.col("trade_date") >= pl.lit(sd))
+            if end_date:
+                ed = dt.date.fromisoformat(end_date)
+                df = df.filter(pl.col("trade_date") <= pl.lit(ed))
+            if limit > 0 and df.height > limit:
+                df = df.tail(limit)
+        elif center_date:
             cd = dt.date.fromisoformat(center_date)
             dates = df["trade_date"].to_list()
             idx = 0

@@ -21,11 +21,15 @@ interface Props {
   strategyName: string;
   params: Record<string, any>;
   universe: UniverseConfig;
+  symbolsText: string;
+  tradeDates: string[];
   saving: boolean;
   onSelectPreset: (name: string) => void;
   onSelectStrategy: (id: string) => void;
   onChangeParams: (next: Record<string, any>) => void;
   onChangeUniverse: (next: UniverseConfig) => void;
+  onChangeSymbolsText: (text: string) => void;
+  onQuickKline: () => void;
   onSavePreset: () => void;
   onSaveAsPreset: (displayName: string) => void;
   onDeletePreset: () => void;
@@ -40,11 +44,15 @@ export const EvaluatorPage: React.FC<Props> = ({
   strategyName,
   params,
   universe,
+  symbolsText,
+  tradeDates,
   saving,
   onSelectPreset,
   onSelectStrategy,
   onChangeParams,
   onChangeUniverse,
+  onChangeSymbolsText,
+  onQuickKline,
   onSavePreset,
   onSaveAsPreset,
   onDeletePreset,
@@ -63,12 +71,17 @@ export const EvaluatorPage: React.FC<Props> = ({
     setLoading(true);
     setError(null);
     try {
+      const syms = symbolsText
+        .split(/[\s,，]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
       const res = await api.runEvaluate({
         strategy_id: selectedStrategyId,
         params,
         universe,
         start_date: startDate || null,
         end_date: endDate || null,
+        symbols: syms,
       });
       setResult(res);
     } catch (err) {
@@ -209,6 +222,8 @@ export const EvaluatorPage: React.FC<Props> = ({
           selectedPresetName={selectedPresetName}
           params={params}
           universe={universe}
+          symbolsText={symbolsText}
+          tradeDates={tradeDates}
           panelMode="evaluator"
           evalStartDate={startDate}
           evalEndDate={endDate}
@@ -218,6 +233,8 @@ export const EvaluatorPage: React.FC<Props> = ({
           onSelectStrategy={onSelectStrategy}
           onChangeParams={onChangeParams}
           onChangeUniverse={onChangeUniverse}
+          onChangeSymbolsText={onChangeSymbolsText}
+          onQuickKline={onQuickKline}
           onChangeEvalStartDate={setStartDate}
           onChangeEvalEndDate={setEndDate}
           onRun={runEval}

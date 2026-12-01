@@ -45,9 +45,12 @@ def main() -> None:
     p_sync.add_argument("--start-date", type=str, default=None, help="自定义起始日期 YYYY-MM-DD")
     p_sync.add_argument("--end-date", type=str, default=None, help="自定义截止日期 YYYY-MM-DD")
 
-    p_screen = sub.add_parser("screen", help="运行选股策略")
+    p_screen = sub.add_parser("screen", help="运行选股策略（单日或区间异动扫描）")
     p_screen.add_argument("--preset", type=str, default="volume_surge")
     p_screen.add_argument("--date", type=str, default=None)
+    p_screen.add_argument("--start-date", type=str, default=None)
+    p_screen.add_argument("--end-date", type=str, default=None)
+    p_screen.add_argument("--symbols", type=str, default="", help="逗号分隔代码，留空扫全池")
     p_screen.add_argument("--export-tdx", type=str, default=None)
     p_screen.add_argument("--export-csv", type=str, default=None)
 
@@ -55,6 +58,7 @@ def main() -> None:
     p_eval.add_argument("--preset", type=str, default="volume_surge")
     p_eval.add_argument("--start-date", type=str, default=None)
     p_eval.add_argument("--end-date", type=str, default=None)
+    p_eval.add_argument("--symbols", type=str, default="", help="逗号分隔代码，留空扫全池")
 
     p_check = sub.add_parser("check-data", help="审计本地行情数据质量并可选清理演示/残缺数据")
     p_check.add_argument("--clean", action="store_true", help="清理模拟演示(seed)与截断残缺股票")
@@ -124,19 +128,28 @@ def main() -> None:
     if args.command == "screen":
         preset = load_preset(repo, args.preset)
         svc = ScreeningService(repo)
+        codes = [c.strip() for c in args.symbols.split(",") if c.strip()] if args.symbols else None
         res = svc.run_screen(
             strategy_id=preset["strategy_id"],
             params_dict=preset["params"],
             universe_dict=preset["universe"],
             target_date=args.date,
+            start_date=args.start_date,
+            end_date=args.end_date,
+            symbols=codes,
+        )
+        date_label = (
+            f"{res.start_date}~{res.end_date}"
+            if res.start_date and res.end_date and res.start_date != res.end_date
+            else res.target_date
         )
         print(
-            f"[{res.strategy_name}] 日期={res.target_date} 候选={res.total_candidates} "
+            f"[{res.strategy_name}] 区间={date_label} 候选={res.total_candidates} "
             f"命中={res.hit_count} 耗时={res.elapsed_ms}ms"
         )
         for h in res.hits:
             print(
-                f"  {h.symbol} {h.name:<8} 收盘={h.close:<7} 涨幅={h.pct_chg:+.2f}% "
+                f"  {h.trade_date} {h.symbol} {h.name:<8} 收盘={h.close:<7} 涨幅={h.pct_chg:+.2f}% "
                 f"规则={h.matched_rule} (T={h.anchor_date})"
             )
         if args.export_tdx:
@@ -150,12 +163,14 @@ def main() -> None:
     if args.command == "evaluate":
         preset = load_preset(repo, args.preset)
         ev = SignalEvaluator(repo)
+        codes = [c.strip() for c in args.symbols.split(",") if c.strip()] if args.symbols else None
         res = ev.evaluate(
             strategy_id=preset["strategy_id"],
             params_dict=preset["params"],
             universe_config=UniverseConfig.model_validate(preset["universe"]),
             start_date=args.start_date,
             end_date=args.end_date,
+            symbols=codes,
         )
         print(
             f"[{res.strategy_name}] 区间={res.start_date}~{res.end_date} "

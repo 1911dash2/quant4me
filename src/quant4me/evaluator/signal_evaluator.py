@@ -3,15 +3,18 @@ from __future__ import annotations
 import datetime as dt
 import statistics
 import time
+from typing import Any
 
 import polars as pl
 
 from quant4me.core.models import (
+    ALL_BOARDS,
     EvaluateResponse,
     HistoricalSignalRecord,
     HorizonStat,
     MonthlySignalCount,
     UniverseConfig,
+    normalize_symbol,
 )
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import get_strategy_cls
@@ -19,8 +22,55 @@ from quant4me.strategies.registry import get_strategy_cls
 HORIZONS = (1, 3, 5, 10)
 
 
+def _compute_forward_returns(bars_df: pl.DataFrame) -> pl.DataFrame:
+    """Compute forward T+1/3/5/10 percentage returns on active trading bars."""
+    if bars_df.is_empty():
+        return pl.DataFrame()
+    return (
+        bars_df.filter((~pl.col("is_suspended")) & (pl.col("volume") > 0))
+        .sort(["symbol", "trade_date"])
+        .with_columns(
+            [
+                (
+                    (pl.col("close").shift(-h).over("symbol") / pl.col("close") - 1.0)
+                    * 100.0
+                )
+                .round(2)
+                .alias(f"fwd_ret_{h}")
+                for h in HORIZONS
+            ]
+        )
+        .select(["symbol", "trade_date", *[f"fwd_ret_{h}" for h in HORIZONS]])
+    )
+
+
+def _rows_to_signal_records(df: pl.DataFrame) -> list[HistoricalSignalRecord]:
+    return [
+        HistoricalSignalRecord(
+            symbol=r["symbol"],
+            code=r["code"],
+            name=r["name"],
+            board=r["board"],
+            trade_date=r["trade_date"].isoformat(),
+            anchor_date=r["anchor_date"].isoformat(),
+            offset_days=int(r["offset_days"]),
+            matched_rule=r["matched_rule"],
+            close=round(float(r["close"]), 2),
+            pct_chg=round(float(r["pct_chg"]), 2),
+            volume_ratio=round(float(r["volume_ratio"]), 2),
+            anchor_volume=round(float(r.get("anchor_volume") or 0.0), 2),
+            trigger_volume=round(float(r.get("trigger_volume") or 0.0), 2),
+            fwd_ret_1=float(r["fwd_ret_1"]) if r.get("fwd_ret_1") is not None else None,
+            fwd_ret_3=float(r["fwd_ret_3"]) if r.get("fwd_ret_3") is not None else None,
+            fwd_ret_5=float(r["fwd_ret_5"]) if r.get("fwd_ret_5") is not None else None,
+            fwd_ret_10=float(r["fwd_ret_10"]) if r.get("fwd_ret_10") is not None else None,
+        )
+        for r in df.iter_rows(named=True)
+    ]
+
+
 class SignalEvaluator:
-    """Historical signal scanner & forward-return evaluator."""
+    """Historical signal scanner, forward-return evaluator, and multi-signal K-line inspector."""
 
     def __init__(self, repo: MarketRepository) -> None:
         self.repo = repo
@@ -32,13 +82,23 @@ class SignalEvaluator:
         universe_config: UniverseConfig,
         start_date: str | None = None,
         end_date: str | None = None,
+        symbols: list[str] | None = None,
+        limit: int = 500,
     ) -> EvaluateResponse:
         t0 = time.perf_counter()
         strategy_cls = get_strategy_cls(strategy_id)
         strategy = strategy_cls()
         params = strategy_cls.ParamModel.model_validate(params_dict or {})
 
-        bars_df = self.repo.load_bars()
+        norm_syms = (
+            [normalize_symbol(s) for s in symbols if s and s.strip()]
+            if symbols
+            else None
+        )
+        if norm_syms == []:
+            norm_syms = None
+
+        bars_df = self.repo.load_bars(symbols=norm_syms)
         stocks_df = self.repo.load_stocks()
         if bars_df.is_empty():
             return EvaluateResponse(
@@ -58,23 +118,7 @@ class SignalEvaluator:
         eff_start = dt.date.fromisoformat(start_date) if start_date else min_dt
         eff_end = dt.date.fromisoformat(end_date) if end_date else max_dt
 
-        # Compute forward returns on active trading bars prior to filtering signals
-        active = (
-            bars_df.filter((~pl.col("is_suspended")) & (pl.col("volume") > 0))
-            .sort(["symbol", "trade_date"])
-            .with_columns(
-                [
-                    (
-                        (pl.col("close").shift(-h).over("symbol") / pl.col("close") - 1.0)
-                        * 100.0
-                    )
-                    .round(2)
-                    .alias(f"fwd_ret_{h}")
-                    for h in HORIZONS
-                ]
-            )
-            .select(["symbol", "trade_date", *[f"fwd_ret_{h}" for h in HORIZONS]])
-        )
+        active = _compute_forward_returns(bars_df)
 
         signals_df = strategy.scan_signals_df(
             bars_df=bars_df,
@@ -166,27 +210,8 @@ class SignalEvaluator:
             for r in monthly_df.iter_rows(named=True)
         ]
 
-        recent_df = enriched.sort(["trade_date", "volume_ratio"], descending=[True, True]).head(200)
-        recent_signals = [
-            HistoricalSignalRecord(
-                symbol=r["symbol"],
-                code=r["code"],
-                name=r["name"],
-                board=r["board"],
-                trade_date=r["trade_date"].isoformat(),
-                anchor_date=r["anchor_date"].isoformat(),
-                offset_days=int(r["offset_days"]),
-                matched_rule=r["matched_rule"],
-                close=round(float(r["close"]), 2),
-                pct_chg=round(float(r["pct_chg"]), 2),
-                volume_ratio=round(float(r["volume_ratio"]), 2),
-                fwd_ret_1=float(r["fwd_ret_1"]) if r["fwd_ret_1"] is not None else None,
-                fwd_ret_3=float(r["fwd_ret_3"]) if r["fwd_ret_3"] is not None else None,
-                fwd_ret_5=float(r["fwd_ret_5"]) if r["fwd_ret_5"] is not None else None,
-                fwd_ret_10=float(r["fwd_ret_10"]) if r["fwd_ret_10"] is not None else None,
-            )
-            for r in recent_df.iter_rows(named=True)
-        ]
+        recent_df = enriched.sort(["trade_date", "volume_ratio"], descending=[True, True]).head(limit)
+        recent_signals = _rows_to_signal_records(recent_df)
 
         return EvaluateResponse(
             strategy_id=strategy_id,
@@ -199,3 +224,82 @@ class SignalEvaluator:
             monthly_counts=monthly_counts,
             recent_signals=recent_signals,
         )
+
+    def inspect_stock_signals_kline(
+        self,
+        symbol: str,
+        strategy_id: str,
+        params_dict: dict[str, Any] | None = None,
+        universe_dict: dict[str, Any] | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        center_date: str | None = None,
+        limit: int = 250,
+        adjust: str = "none",
+    ) -> dict[str, Any]:
+        """Return K-line bars and ALL strategy signals within the visible date interval."""
+        norm = normalize_symbol(symbol)
+        strategy_cls = get_strategy_cls(strategy_id)
+        strategy = strategy_cls()
+        params = strategy_cls.ParamModel.model_validate(params_dict or {})
+
+        kline = self.repo.get_stock_kline(
+            symbol=norm,
+            start_date=start_date,
+            end_date=end_date,
+            center_date=center_date,
+            limit=limit,
+            adjust=adjust,
+        )
+        if not kline["bars"]:
+            return {
+                **kline,
+                "strategy_id": strategy_id,
+                "strategy_name": strategy_cls.display_name,
+                "start_date": start_date or "",
+                "end_date": end_date or "",
+                "signal_count": 0,
+                "signals": [],
+            }
+
+        vis_start = dt.date.fromisoformat(kline["bars"][0]["trade_date"])
+        vis_end = dt.date.fromisoformat(kline["bars"][-1]["trade_date"])
+
+        raw_bars = self.repo.load_bars(symbols=[norm])
+        stock_meta = self.repo.load_stocks().filter(pl.col("symbol") == norm)
+        single_universe = UniverseConfig(
+            exclude_suspended=bool((universe_dict or {}).get("exclude_suspended", True)),
+            exclude_st=False,
+            min_listed_days=0,
+            boards=[*ALL_BOARDS, "other"],
+        )
+
+        active = _compute_forward_returns(raw_bars)
+        signals_df = strategy.scan_signals_df(
+            bars_df=raw_bars,
+            stocks_df=stock_meta,
+            params=params,
+            universe=single_universe,
+        )
+
+        signals: list[dict[str, Any]] = []
+        if not signals_df.is_empty():
+            scoped = signals_df.filter(
+                (pl.col("trade_date") >= pl.lit(vis_start))
+                & (pl.col("trade_date") <= pl.lit(vis_end))
+            )
+            if not scoped.is_empty():
+                enriched = scoped.join(active, on=["symbol", "trade_date"], how="left").sort(
+                    "trade_date"
+                )
+                signals = [rec.model_dump() for rec in _rows_to_signal_records(enriched)]
+
+        return {
+            **kline,
+            "strategy_id": strategy_id,
+            "strategy_name": strategy_cls.display_name,
+            "start_date": vis_start.isoformat(),
+            "end_date": vis_end.isoformat(),
+            "signal_count": len(signals),
+            "signals": signals,
+        }

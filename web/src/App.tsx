@@ -30,9 +30,13 @@ export const App: React.FC = () => {
   const [selectedStrategyId, setSelectedStrategyId] = useState("volume_surge");
   const [params, setParams] = useState<Record<string, any>>({});
   const [universe, setUniverse] = useState<UniverseConfig>(DEFAULT_UNIVERSE);
+  const [symbolsText, setSymbolsText] = useState("");
+  const [screenScope, setScreenScope] = useState<"single" | "range">("single");
 
   const [tradeDates, setTradeDates] = useState<string[]>([]);
   const [targetDate, setTargetDate] = useState("");
+  const [screenStartDate, setScreenStartDate] = useState("");
+  const [screenEndDate, setScreenEndDate] = useState("");
   const [summary, setSummary] = useState<StorageSummary | null>(null);
   const [screenResult, setScreenResult] = useState<ScreenResponse | null>(null);
   const [runningScreen, setRunningScreen] = useState(false);
@@ -111,11 +115,19 @@ export const App: React.FC = () => {
   const handleRunScreen = async () => {
     setRunningScreen(true);
     try {
+      const syms = symbolsText
+        .split(/[\s,，]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const isRange = screenScope === "range";
       const res = await api.runScreen({
         strategy_id: selectedStrategyId,
         params,
         universe,
-        target_date: targetDate || null,
+        target_date: isRange ? null : targetDate || null,
+        start_date: isRange ? screenStartDate || null : null,
+        end_date: isRange ? screenEndDate || null : null,
+        symbols: syms,
       });
       setScreenResult(res);
     } catch (err) {
@@ -123,6 +135,26 @@ export const App: React.FC = () => {
     } finally {
       setRunningScreen(false);
     }
+  };
+
+  const handleQuickKline = () => {
+    const firstSym = symbolsText
+      .split(/[\s,，]+/)
+      .map((s) => s.trim())
+      .find(Boolean);
+    if (!firstSym) {
+      showToast("请先输入标的代码（如 600519）");
+      return;
+    }
+    setActiveSignal({
+      symbol: firstSym,
+      name: firstSym,
+      anchorDate: "",
+      triggerDate: "",
+      offsetDays: 0,
+      volumeRatio: 0,
+      matchedRule: "区间全量异动",
+    });
   };
 
   const handleSavePreset = async () => {
@@ -266,8 +298,12 @@ export const App: React.FC = () => {
             selectedPresetName={selectedPresetName}
             params={params}
             universe={universe}
+            symbolsText={symbolsText}
+            screenScope={screenScope}
             tradeDates={tradeDates}
             targetDate={targetDate}
+            screenStartDate={screenStartDate}
+            screenEndDate={screenEndDate}
             screenResult={screenResult}
             running={runningScreen}
             saving={savingPreset}
@@ -275,7 +311,22 @@ export const App: React.FC = () => {
             onSelectStrategy={handleSelectStrategy}
             onChangeParams={setParams}
             onChangeUniverse={setUniverse}
+            onChangeSymbolsText={setSymbolsText}
+            onChangeScreenScope={(scope) => {
+              setScreenScope(scope);
+              if (scope === "range" && !screenEndDate && targetDate) {
+                setScreenEndDate(targetDate);
+                if (!screenStartDate) {
+                  const d = new Date(targetDate);
+                  d.setDate(d.getDate() - 30);
+                  setScreenStartDate(d.toISOString().slice(0, 10));
+                }
+              }
+            }}
             onChangeTargetDate={setTargetDate}
+            onChangeScreenStartDate={setScreenStartDate}
+            onChangeScreenEndDate={setScreenEndDate}
+            onQuickKline={handleQuickKline}
             onRun={handleRunScreen}
             onSavePreset={handleSavePreset}
             onSaveAsPreset={handleSaveAsPreset}
@@ -294,11 +345,15 @@ export const App: React.FC = () => {
             strategyName={currentStrategyName}
             params={params}
             universe={universe}
+            symbolsText={symbolsText}
+            tradeDates={tradeDates}
             saving={savingPreset}
             onSelectPreset={handleSelectPreset}
             onSelectStrategy={handleSelectStrategy}
             onChangeParams={setParams}
             onChangeUniverse={setUniverse}
+            onChangeSymbolsText={setSymbolsText}
+            onQuickKline={handleQuickKline}
             onSavePreset={handleSavePreset}
             onSaveAsPreset={handleSaveAsPreset}
             onDeletePreset={handleDeletePreset}
@@ -311,7 +366,13 @@ export const App: React.FC = () => {
         )}
       </main>
 
-      <StockKlineModal signal={activeSignal} onClose={() => setActiveSignal(null)} />
+      <StockKlineModal
+        signal={activeSignal}
+        strategyId={selectedStrategyId}
+        params={params}
+        universe={universe}
+        onClose={() => setActiveSignal(null)}
+      />
     </div>
   );
 };

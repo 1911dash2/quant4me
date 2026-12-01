@@ -131,6 +131,8 @@ class ScreenResponse(BaseModel):
     strategy_id: str
     strategy_name: str
     target_date: str
+    start_date: str = ""
+    end_date: str = ""
     total_candidates: int
     hit_count: int
     elapsed_ms: float
@@ -167,6 +169,8 @@ class HistoricalSignalRecord(BaseModel):
     close: float
     pct_chg: float
     volume_ratio: float
+    anchor_volume: float = 0.0
+    trigger_volume: float = 0.0
     fwd_ret_1: float | None = None
     fwd_ret_3: float | None = None
     fwd_ret_5: float | None = None

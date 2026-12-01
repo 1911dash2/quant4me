@@ -2,7 +2,11 @@ import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { X, Loader2 } from "lucide-react";
 import { api } from "../api/client";
-import type { KlineResponse } from "../types";
+import type {
+  HistoricalSignalRecord,
+  StockSignalsKlineResponse,
+  UniverseConfig,
+} from "../types";
 
 export interface SelectedSignalFocus {
   symbol: string;
@@ -17,52 +21,95 @@ export interface SelectedSignalFocus {
 
 interface Props {
   signal: SelectedSignalFocus | null;
+  strategyId: string;
+  params: Record<string, any>;
+  universe: UniverseConfig;
   onClose: () => void;
 }
 
-export const StockKlineModal: React.FC<Props> = ({ signal, onClose }) => {
+export const StockKlineModal: React.FC<Props> = ({
+  signal,
+  strategyId,
+  params,
+  universe,
+  onClose,
+}) => {
   const chartRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<echarts.ECharts | null>(null);
   const [adjust, setAdjust] = useState<"none" | "qfq">("none");
+  const [rangeMode, setRangeMode] = useState<string>("125");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [focused, setFocused] = useState<SelectedSignalFocus | null>(signal);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [klineData, setKlineData] = useState<KlineResponse | null>(null);
+  const [klineData, setKlineData] = useState<StockSignalsKlineResponse | null>(null);
+
+  useEffect(() => {
+    setFocused(signal);
+    if (signal) {
+      setRangeMode(signal.centerDate ? "focus" : "125");
+    }
+  }, [signal]);
+
+  const fetchSignalsKline = async (
+    targetSig: SelectedSignalFocus,
+    mode = rangeMode,
+    adj = adjust
+  ) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getStockSignalsKline(targetSig.symbol, {
+        strategy_id: strategyId,
+        params,
+        universe,
+        adjust: adj,
+        limit: mode === "focus" ? 120 : mode === "custom" ? 1500 : Number(mode) || 125,
+        center_date: mode === "focus" ? targetSig.centerDate || targetSig.triggerDate || null : null,
+        start_date: mode === "custom" ? startDate || null : null,
+        end_date: mode === "custom" ? endDate || null : null,
+      });
+      setKlineData(res);
+      if (res.start_date && !startDate) setStartDate(res.start_date);
+      if (res.end_date && !endDate) setEndDate(res.end_date);
+      const sigs = res.signals || [];
+      if (
+        sigs.length > 0 &&
+        (!targetSig.triggerDate || !sigs.some((s) => s.trade_date === targetSig.triggerDate))
+      ) {
+        const last = sigs[sigs.length - 1];
+        setFocused({
+          symbol: res.stock.symbol,
+          name: res.stock.name,
+          anchorDate: last.anchor_date,
+          triggerDate: last.trade_date,
+          offsetDays: last.offset_days,
+          volumeRatio: last.volume_ratio,
+          matchedRule: last.matched_rule,
+        });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!signal) return;
-    let active = true;
-    setLoading(true);
-    setError(null);
-    api
-      .getStockKline({
-        symbol: signal.symbol,
-        adjust,
-        limit: 140,
-        centerDate: signal.centerDate,
-      })
-      .then((res) => {
-        if (active) setKlineData(res);
-      })
-      .catch((err) => {
-        if (active) setError(err instanceof Error ? err.message : String(err));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-    return () => {
-      active = false;
-    };
+    const initialMode = signal.centerDate ? "focus" : rangeMode;
+    fetchSignalsKline(signal, initialMode, adjust);
   }, [signal, adjust]);
 
   useEffect(() => {
-    if (!chartRef.current || !klineData || !signal) return;
+    if (!chartRef.current || !klineData || !focused) return;
     if (!instanceRef.current) {
       instanceRef.current = echarts.init(chartRef.current);
     }
     const chart = instanceRef.current;
     const bars = klineData.bars;
     const dates = bars.map((b) => b.trade_date);
-    // ECharts candlestick expects [open, close, lowest, highest]
     const ohlc = bars.map((b) => [b.open, b.close, b.low, b.high]);
     const volumes = bars.map((b) => ({
       value: b.volume,
@@ -71,51 +118,52 @@ export const StockKlineModal: React.FC<Props> = ({ signal, onClose }) => {
       },
     }));
 
-    const anchorBar = bars.find((b) => b.trade_date === signal.anchorDate);
-    const triggerBar = bars.find((b) => b.trade_date === signal.triggerDate);
+    const allSignals = klineData.signals || [];
+    const signalByDate = new Map<string, HistoricalSignalRecord>();
+    allSignals.forEach((s) => signalByDate.set(s.trade_date, s));
+    const anchorDates = new Set(allSignals.map((s) => s.anchor_date));
+    const barByDate = new Map(bars.map((b) => [b.trade_date, b]));
 
     const priceMarkers: any[] = [];
     const volMarkers: any[] = [];
 
-    if (anchorBar) {
-      priceMarkers.push({
-        name: "基准日T",
-        coord: [anchorBar.trade_date, anchorBar.high],
-        value: "T 基准",
-        itemStyle: { color: "#f59e0b" },
-        symbolOffset: [0, -14],
-        label: { color: "#0f172a", fontWeight: "bold", fontSize: 11 },
-      });
-      volMarkers.push({
-        name: "基准量",
-        coord: [anchorBar.trade_date, anchorBar.volume],
-        value: "T",
-        itemStyle: { color: "#f59e0b" },
-        symbolSize: 34,
-        label: { color: "#0f172a", fontWeight: "bold", fontSize: 11 },
-      });
-    }
+    allSignals.forEach((s) => {
+      const tBar = barByDate.get(s.trade_date);
+      const aBar = barByDate.get(s.anchor_date);
+      const isFocused = s.trade_date === focused.triggerDate;
+      if (aBar) {
+        priceMarkers.push({
+          name: isFocused ? "基准日T" : "历史基准日T",
+          coord: [aBar.trade_date, aBar.high],
+          value: isFocused ? "T 基准" : "T",
+          symbolSize: isFocused ? 42 : 24,
+          itemStyle: { color: "#f59e0b" },
+          symbolOffset: [0, isFocused ? -14 : -10],
+          label: { color: "#0f172a", fontWeight: "bold", fontSize: isFocused ? 11 : 9 },
+        });
+      }
+      if (tBar) {
+        priceMarkers.push({
+          name: isFocused ? "触发日" : "历史异动",
+          coord: [tBar.trade_date, tBar.high],
+          value: isFocused ? `T+${s.offset_days}` : `${s.volume_ratio.toFixed(1)}x`,
+          symbolSize: isFocused ? 46 : 30,
+          itemStyle: { color: isFocused ? "#ef4444" : "#f97316" },
+          symbolOffset: [0, isFocused ? -14 : -10],
+          label: { color: "#ffffff", fontWeight: "bold", fontSize: isFocused ? 11 : 9 },
+        });
+        volMarkers.push({
+          name: isFocused ? "触发放量" : "历史放量",
+          coord: [tBar.trade_date, tBar.volume],
+          value: `${s.volume_ratio.toFixed(1)}x`,
+          symbolSize: isFocused ? 40 : 28,
+          itemStyle: { color: isFocused ? "#ef4444" : "#f97316" },
+          label: { color: "#ffffff", fontWeight: "bold", fontSize: isFocused ? 11 : 9 },
+        });
+      }
+    });
 
-    if (triggerBar) {
-      priceMarkers.push({
-        name: "触发日",
-        coord: [triggerBar.trade_date, triggerBar.high],
-        value: `T+${signal.offsetDays}`,
-        itemStyle: { color: "#ef4444" },
-        symbolOffset: [0, -14],
-        label: { color: "#ffffff", fontWeight: "bold", fontSize: 11 },
-      });
-      volMarkers.push({
-        name: "触发放量",
-        coord: [triggerBar.trade_date, triggerBar.volume],
-        value: `${signal.volumeRatio.toFixed(1)}x`,
-        itemStyle: { color: "#ef4444" },
-        symbolSize: 40,
-        label: { color: "#ffffff", fontWeight: "bold", fontSize: 11 },
-      });
-    }
-
-    const startZoom = Math.max(0, Math.round(((bars.length - 75) / Math.max(bars.length, 1)) * 100));
+    const startZoom = bars.length > 150 ? Math.max(0, Math.round(((bars.length - 120) / bars.length) * 100)) : 0;
 
     chart.setOption(
       {
@@ -127,20 +175,30 @@ export const StockKlineModal: React.FC<Props> = ({ signal, onClose }) => {
           backgroundColor: "rgba(15, 23, 42, 0.95)",
           borderColor: "#334155",
           textStyle: { color: "#e2e8f0", fontSize: 12 },
-          formatter: (params: any[]) => {
-            if (!params || !params.length) return "";
-            const idx = params[0].dataIndex;
+          formatter: (p: any[]) => {
+            if (!p || !p.length) return "";
+            const idx = p[0].dataIndex;
             const b = bars[idx];
             if (!b) return "";
             const color = b.pct_chg >= 0 ? "#ef4444" : "#22c55e";
+            const hitS = signalByDate.get(b.trade_date);
+            const sigBlock = hitS
+              ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #334155;color:#fcd34d;">
+                  ★ ${hitS.matched_rule} (T=${hitS.anchor_date})<br/>
+                  T+1: ${hitS.fwd_ret_1 ?? "-"}% · T+3: ${hitS.fwd_ret_3 ?? "-"}% · T+5: ${hitS.fwd_ret_5 ?? "-"}% · T+10: ${hitS.fwd_ret_10 ?? "-"}%
+                 </div>`
+              : anchorDates.has(b.trade_date)
+                ? `<div style="margin-top:3px;color:#f59e0b;">● 策略异动基准日 T</div>`
+                : "";
             return `
-              <div style="min-width:170px">
+              <div style="min-width:190px">
                 <div style="font-weight:700;margin-bottom:4px">${b.trade_date}</div>
                 <div>开: ${b.open.toFixed(2)} &nbsp; 高: ${b.high.toFixed(2)}</div>
                 <div>低: ${b.low.toFixed(2)} &nbsp; 收: ${b.close.toFixed(2)}</div>
                 <div>涨幅: <span style="color:${color};font-weight:700">${b.pct_chg >= 0 ? "+" : ""}${b.pct_chg.toFixed(2)}%</span></div>
                 <div>成交量: ${(b.volume / 10000).toFixed(2)} 万手</div>
                 <div>成交额: ${(b.amount / 1e8).toFixed(2)} 亿元</div>
+                ${sigBlock}
               </div>
             `;
           },
@@ -257,7 +315,7 @@ export const StockKlineModal: React.FC<Props> = ({ signal, onClose }) => {
     const onResize = () => chart.resize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [klineData, signal]);
+  }, [klineData, focused]);
 
   useEffect(() => {
     return () => {
@@ -266,16 +324,18 @@ export const StockKlineModal: React.FC<Props> = ({ signal, onClose }) => {
     };
   }, [signal?.symbol]);
 
-  if (!signal) return null;
+  if (!signal || !focused) return null;
+
+  const allSignals = klineData?.signals || [];
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
       <div className="w-full max-w-5xl rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 px-5 py-3.5">
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <h3 className="text-lg font-bold text-white">
-              {klineData?.stock.name || signal.name || signal.symbol}{" "}
-              <span className="text-sm font-mono text-slate-400">{signal.symbol}</span>
+              {klineData?.stock.name || focused.name || focused.symbol}{" "}
+              <span className="text-sm font-mono text-slate-400">{focused.symbol}</span>
             </h3>
             {klineData?.stock.board_label && (
               <span className="rounded bg-slate-800 px-2 py-0.5 text-xs text-slate-300">
@@ -283,15 +343,58 @@ export const StockKlineModal: React.FC<Props> = ({ signal, onClose }) => {
               </span>
             )}
             <span className="rounded bg-red-500/20 px-2.5 py-0.5 text-xs font-medium text-red-300">
-              {signal.matchedRule}
+              {focused.matchedRule || "区间全量异动"}
             </span>
-            <span className="text-xs text-slate-400">
-              基准日 T: <b className="text-amber-400">{signal.anchorDate}</b> → 触发日:{" "}
-              <b className="text-red-400">{signal.triggerDate}</b>
+            <span className="rounded bg-sky-500/15 px-2 py-0.5 text-xs font-medium text-sky-300">
+              区间命中 {allSignals.length} 次异动
             </span>
+            {focused.triggerDate && (
+              <span className="text-xs text-slate-400">
+                聚焦 T: <b className="text-amber-400">{focused.anchorDate}</b> →{" "}
+                <b className="text-red-400">{focused.triggerDate}</b>
+              </span>
+            )}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={rangeMode}
+              onChange={(e) => {
+                const next = e.target.value;
+                setRangeMode(next);
+                if (next !== "custom") fetchSignalsKline(focused, next, adjust);
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
+            >
+              <option value="focus">聚焦信号附近</option>
+              <option value="125">近半年 K 线</option>
+              <option value="250">近 1 年 K 线</option>
+              <option value="750">近 3 年 K 线</option>
+              <option value="custom">自定义区间</option>
+            </select>
+            {rangeMode === "custom" && (
+              <div className="flex items-center gap-1 text-xs">
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => setStartDate(e.target.value)}
+                  className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-white"
+                />
+                <input
+                  type="date"
+                  value={endDate}
+                  onChange={(e) => setEndDate(e.target.value)}
+                  className="rounded border border-slate-700 bg-slate-950 px-1.5 py-1 text-white"
+                />
+                <button
+                  type="button"
+                  onClick={() => fetchSignalsKline(focused, "custom", adjust)}
+                  className="rounded bg-slate-800 px-2 py-1 text-sky-400 hover:bg-slate-700"
+                >
+                  刷新
+                </button>
+              </div>
+            )}
             <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
               <button
                 onClick={() => setAdjust("none")}
@@ -317,6 +420,40 @@ export const StockKlineModal: React.FC<Props> = ({ signal, onClose }) => {
               <X className="h-5 w-5" />
             </button>
           </div>
+        </div>
+
+        <div className="flex max-h-20 flex-wrap gap-1.5 overflow-y-auto border-b border-slate-800 bg-slate-950/70 px-5 py-2">
+          {allSignals.length === 0 ? (
+            <span className="text-[11px] text-slate-500">当前 K 线区间内暂无符合该策略参数的触发信号</span>
+          ) : (
+            allSignals.map((s) => {
+              const active = focused.triggerDate === s.trade_date;
+              return (
+                <button
+                  key={`${s.trade_date}-${s.anchor_date}`}
+                  type="button"
+                  onClick={() =>
+                    setFocused({
+                      symbol: s.symbol,
+                      name: s.name,
+                      anchorDate: s.anchor_date,
+                      triggerDate: s.trade_date,
+                      offsetDays: s.offset_days,
+                      volumeRatio: s.volume_ratio,
+                      matchedRule: s.matched_rule,
+                    })
+                  }
+                  className={`rounded-md border px-2 py-0.5 text-[11px] transition ${
+                    active
+                      ? "border-sky-500 bg-sky-500/20 text-sky-300"
+                      : "border-slate-800 bg-slate-900 text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {s.trade_date} · T+{s.offset_days} {s.volume_ratio.toFixed(1)}x
+                </button>
+              );
+            })
+          )}
         </div>
 
         <div className="relative h-[520px] w-full p-2">

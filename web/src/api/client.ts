@@ -3,6 +3,7 @@ import type {
   KlineResponse,
   ScreenResponse,
   SignalHit,
+  StockSignalsKlineResponse,
   StorageQuality,
   StorageSummary,
   StrategyMeta,
@@ -64,6 +65,10 @@ export const api = {
     params: Record<string, any>;
     universe: UniverseConfig;
     target_date?: string | null;
+    start_date?: string | null;
+    end_date?: string | null;
+    symbols?: string[];
+    limit?: number;
   }) =>
     request<ScreenResponse>("/api/screen", {
       method: "POST",
@@ -75,6 +80,8 @@ export const api = {
     universe: UniverseConfig;
     start_date?: string | null;
     end_date?: string | null;
+    symbols?: string[];
+    limit?: number;
   }) =>
     request<EvaluateResponse>("/api/evaluate", {
       method: "POST",
@@ -84,6 +91,7 @@ export const api = {
     symbol: string;
     adjust: "none" | "qfq";
     limit?: number;
+    startDate?: string;
     endDate?: string;
     centerDate?: string;
   }) => {
@@ -91,12 +99,33 @@ export const api = {
       adjust: params.adjust,
       limit: String(params.limit ?? 160),
     });
+    if (params.startDate) q.set("start_date", params.startDate);
     if (params.endDate) q.set("end_date", params.endDate);
     if (params.centerDate) q.set("center_date", params.centerDate);
     return request<KlineResponse>(
       `/api/stocks/${encodeURIComponent(params.symbol)}/kline?${q.toString()}`
     );
   },
+  getStockSignalsKline: (
+    symbol: string,
+    body: {
+      strategy_id: string;
+      params: Record<string, any>;
+      universe: UniverseConfig;
+      adjust: "none" | "qfq";
+      start_date?: string | null;
+      end_date?: string | null;
+      center_date?: string | null;
+      limit?: number;
+    }
+  ) =>
+    request<StockSignalsKlineResponse>(
+      `/api/stocks/${encodeURIComponent(symbol)}/signals-kline`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      }
+    ),
   loadSeed: (years = 3) =>
     request<SyncStatus>(`/api/sync/seed?years=${years}`, { method: "POST" }),
   startSync: (body: {

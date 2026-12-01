@@ -8,7 +8,7 @@ from typing import Any
 
 import polars as pl
 
-from quant4me.core.models import ScreenResponse, SignalHit, UniverseConfig
+from quant4me.core.models import ScreenResponse, SignalHit, UniverseConfig, normalize_symbol
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import get_strategy_cls
 from quant4me.universe.filter import (
@@ -19,7 +19,7 @@ from quant4me.universe.filter import (
 
 
 class ScreeningService:
-    """Executes single-date stock screening using the unified strategy plugin engine."""
+    """Executes single-date or date-range stock screening using the unified strategy plugin engine."""
 
     def __init__(self, repo: MarketRepository) -> None:
         self.repo = repo
@@ -30,6 +30,10 @@ class ScreeningService:
         params_dict: dict[str, Any] | None = None,
         universe_dict: dict[str, Any] | None = None,
         target_date: str | None = None,
+        start_date: str | None = None,
+        end_date: str | None = None,
+        symbols: list[str] | None = None,
+        limit: int = 1000,
     ) -> ScreenResponse:
         t0 = time.perf_counter()
         eff_strategy_id = strategy_id
@@ -41,28 +45,61 @@ class ScreeningService:
         params = strategy_cls.ParamModel.model_validate(eff_params_dict)
         universe = UniverseConfig.model_validate(eff_universe_dict)
 
-        eff_date_str = target_date or self.repo.get_latest_trade_date()
-        if not eff_date_str:
-            return ScreenResponse(
-                strategy_id=eff_strategy_id,
-                strategy_name=strategy_cls.display_name,
-                target_date="",
-                total_candidates=0,
-                hit_count=0,
-                elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
-                hits=[],
-            )
+        latest_str = self.repo.get_latest_trade_date()
+        if start_date:
+            eff_end_str = end_date or target_date or latest_str
+            if not eff_end_str:
+                return ScreenResponse(
+                    strategy_id=eff_strategy_id,
+                    strategy_name=strategy_cls.display_name,
+                    target_date="",
+                    start_date=start_date,
+                    end_date="",
+                    total_candidates=0,
+                    hit_count=0,
+                    elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
+                    hits=[],
+                )
+            eff_start = dt.date.fromisoformat(start_date)
+            eff_end = dt.date.fromisoformat(eff_end_str)
+            if eff_start > eff_end:
+                raise ValueError("扫描起始日不能晚于截止日")
+        else:
+            eff_end_str = target_date or end_date or latest_str
+            if not eff_end_str:
+                return ScreenResponse(
+                    strategy_id=eff_strategy_id,
+                    strategy_name=strategy_cls.display_name,
+                    target_date="",
+                    total_candidates=0,
+                    hit_count=0,
+                    elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
+                    hits=[],
+                )
+            eff_end = dt.date.fromisoformat(eff_end_str)
+            eff_start = eff_end
 
-        target_dt = dt.date.fromisoformat(eff_date_str)
-        lookback_start = target_dt - dt.timedelta(days=200)
-        bars_df = self.repo.load_bars(start_date=lookback_start, end_date=target_dt)
+        norm_syms = (
+            [normalize_symbol(s) for s in symbols if s and s.strip()]
+            if symbols
+            else None
+        )
+        if norm_syms == []:
+            norm_syms = None
+
+        lookback_start = eff_start - dt.timedelta(days=200)
+        bars_df = self.repo.load_bars(
+            start_date=lookback_start, end_date=eff_end, symbols=norm_syms
+        )
         stocks_df = self.repo.load_stocks()
 
         if bars_df.is_empty():
             return ScreenResponse(
                 strategy_id=eff_strategy_id,
                 strategy_name=strategy_cls.display_name,
-                target_date=eff_date_str,
+                target_date=eff_end.isoformat(),
+                start_date=eff_start.isoformat(),
+                end_date=eff_end.isoformat(),
                 total_candidates=0,
                 hit_count=0,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
@@ -71,9 +108,20 @@ class ScreeningService:
 
         meta_bars = attach_stock_meta(bars_df, stocks_df)
         filtered_universe = apply_universe_filter(meta_bars, universe)
-        total_candidates = count_candidates_on_date(
-            filtered_universe, target_dt, exclude_suspended=universe.exclude_suspended
-        )
+        if eff_start == eff_end:
+            total_candidates = count_candidates_on_date(
+                filtered_universe, eff_end, exclude_suspended=universe.exclude_suspended
+            )
+        else:
+            win_df = filtered_universe.filter(
+                (pl.col("trade_date") >= pl.lit(eff_start))
+                & (pl.col("trade_date") <= pl.lit(eff_end))
+            )
+            if universe.exclude_suspended:
+                win_df = win_df.filter((~pl.col("is_suspended")) & (pl.col("volume") > 0))
+            total_candidates = (
+                win_df.select("symbol").n_unique() if not win_df.is_empty() else 0
+            )
 
         signals_df = strategy.scan_signals_df(
             bars_df=bars_df,
@@ -82,13 +130,16 @@ class ScreeningService:
             universe=universe,
         )
 
-        day_hits = (
-            signals_df.filter(pl.col("trade_date") == pl.lit(target_dt))
-            .sort(["volume_ratio", "pct_chg"], descending=[True, True])
+        range_hits = (
+            signals_df.filter(
+                (pl.col("trade_date") >= pl.lit(eff_start))
+                & (pl.col("trade_date") <= pl.lit(eff_end))
+            ).sort(["trade_date", "volume_ratio", "pct_chg"], descending=[True, True, True])
             if not signals_df.is_empty()
             else signals_df
         )
 
+        total_hit_count = range_hits.height
         hits = [
             SignalHit(
                 symbol=r["symbol"],
@@ -110,16 +161,24 @@ class ScreeningService:
                 trigger_volume=round(float(r["trigger_volume"]), 2),
                 volume_ratio=round(float(r["volume_ratio"]), 2),
             )
-            for r in day_hits.iter_rows(named=True)
+            for r in range_hits.head(limit).iter_rows(named=True)
         ]
 
         self.repo.record_screen_run(
             run_id=uuid.uuid4().hex[:12],
             strategy_id=eff_strategy_id,
-            target_date=eff_date_str,
-            hit_count=len(hits),
+            target_date=(
+                eff_end.isoformat()
+                if eff_start == eff_end
+                else f"{eff_start.isoformat()}~{eff_end.isoformat()}"
+            ),
+            hit_count=total_hit_count,
             params_json=json.dumps(
-                {"params": params.model_dump(), "universe": universe.model_dump()},
+                {
+                    "params": params.model_dump(),
+                    "universe": universe.model_dump(),
+                    "symbols": norm_syms or [],
+                },
                 ensure_ascii=False,
             ),
         )
@@ -127,9 +186,11 @@ class ScreeningService:
         return ScreenResponse(
             strategy_id=eff_strategy_id,
             strategy_name=strategy_cls.display_name,
-            target_date=eff_date_str,
+            target_date=eff_end.isoformat(),
+            start_date=eff_start.isoformat(),
+            end_date=eff_end.isoformat(),
             total_candidates=total_candidates,
-            hit_count=len(hits),
+            hit_count=total_hit_count,
             elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
             hits=hits,
         )
