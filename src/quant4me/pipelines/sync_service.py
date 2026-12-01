@@ -165,13 +165,22 @@ class DataSyncService:
 
     async def _ensure_live_stock_list(self) -> pl.DataFrame:
         stocks_df = self.repo.load_stocks()
-        needs_refresh = stocks_df.height < 500
-        if not needs_refresh and "list_date" in stocks_df.columns:
-            needs_refresh = stocks_df.filter(pl.col("list_date").is_not_null()).height == 0
-        if needs_refresh:
+        if stocks_df.height < 500:
             live_stocks = await self.provider.fetch_stock_list()
             self.repo.upsert_stocks(live_stocks)
-            stocks_df = self.repo.load_stocks()
+            return self.repo.load_stocks()
+        if (
+            "list_date" in stocks_df.columns
+            and stocks_df.filter(pl.col("list_date").is_not_null()).height == 0
+        ):
+            try:
+                live_stocks = await self.provider.fetch_stock_list()
+                if not live_stocks.is_empty():
+                    self.repo.upsert_stocks(live_stocks)
+                    stocks_df = self.repo.load_stocks()
+            except Exception:
+                # Existing >=500 stocks metadata is sufficient to proceed even if list_date refresh fails
+                pass
         return stocks_df
 
     def _build_plans_for_symbols(

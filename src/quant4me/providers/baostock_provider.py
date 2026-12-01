@@ -27,8 +27,48 @@ def _fetch_stock_list_sync() -> pl.DataFrame:
         if lg.error_code != "0":
             raise RuntimeError(f"baostock login failed: {lg.error_msg}")
         try:
-            # Try recent days in case today has no list yet
             rows: list[dict[str, Any]] = []
+            seen: set[str] = set()
+
+            # Prefer query_stock_basic() which also returns ipoDate and listing status
+            rs_basic = bs.query_stock_basic()
+            if rs_basic.error_code == "0":
+                while rs_basic.next():
+                    item = rs_basic.get_row_data()
+                    # fields: code, code_name, ipoDate, outDate, type, status
+                    if not item:
+                        continue
+                    bs_code = str(item[0]).strip()
+                    name = str(item[1]).strip() if len(item) > 1 else ""
+                    ipo_date = str(item[2]).strip() if len(item) > 2 and item[2] else None
+                    sec_type = str(item[4]).strip() if len(item) > 4 else "1"
+                    status = str(item[5]).strip() if len(item) > 5 else "1"
+                    if sec_type != "1" or status != "1":
+                        continue
+                    if not bs_code.startswith(("sh.6", "sz.0", "sz.3", "bj.")):
+                        continue
+                    if name.startswith("PT") or name.endswith("退") or "退市" in name:
+                        continue
+                    market, code = bs_code.split(".", 1)
+                    norm = normalize_symbol(f"{code}.{market.upper()}")
+                    if norm in seen:
+                        continue
+                    seen.add(norm)
+                    rows.append(
+                        {
+                            "symbol": norm,
+                            "code": code,
+                            "name": name,
+                            "board": infer_board(norm),
+                            "list_date": ipo_date,
+                            "is_st": infer_is_st(name),
+                            "updated_at": now_iso,
+                        }
+                    )
+                if rows:
+                    return pl.DataFrame(rows)
+
+            # Fallback to query_all_stock across recent days
             for delta in range(0, 10):
                 day = (dt.date.today() - dt.timedelta(days=delta)).isoformat()
                 rs = bs.query_all_stock(day=day)
@@ -39,13 +79,17 @@ def _fetch_stock_list_sync() -> pl.DataFrame:
                     data.append(rs.get_row_data())
                 if data:
                     for item in data:
-                        # fields: code, tradeStatus, code_name
                         bs_code = item[0]
                         name = item[2] if len(item) > 2 else ""
                         if not bs_code.startswith(("sh.6", "sz.0", "sz.3", "bj.")):
                             continue
+                        if name.startswith("PT") or name.endswith("退") or "退市" in name:
+                            continue
                         market, code = bs_code.split(".", 1)
                         norm = normalize_symbol(f"{code}.{market.upper()}")
+                        if norm in seen:
+                            continue
+                        seen.add(norm)
                         rows.append(
                             {
                                 "symbol": norm,
@@ -129,7 +173,7 @@ class BaoStockProvider(DataProvider):
     name = "baostock"
 
     async def fetch_stock_list(self) -> pl.DataFrame:
-        return await asyncio.wait_for(asyncio.to_thread(_fetch_stock_list_sync), timeout=10.0)
+        return await asyncio.wait_for(asyncio.to_thread(_fetch_stock_list_sync), timeout=45.0)
 
     async def fetch_daily_bars(
         self,
@@ -139,5 +183,5 @@ class BaoStockProvider(DataProvider):
     ) -> pl.DataFrame:
         return await asyncio.wait_for(
             asyncio.to_thread(_fetch_daily_bars_sync, symbol, start_date, end_date),
-            timeout=10.0,
+            timeout=20.0,
         )

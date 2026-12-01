@@ -1,12 +1,40 @@
 from __future__ import annotations
 
+import os
+import sys
+
 import httpx
+
+_PROXY_ENV_KEYS = (
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "ALL_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+)
 
 
 def create_ipv4_client(
     headers: dict[str, str] | None = None,
     timeout: float = 8.0,
 ) -> httpx.AsyncClient:
-    """Create an AsyncClient pinned to IPv4 (0.0.0.0) to avoid WSL2 IPv6 ConnectTimeout."""
-    transport = httpx.AsyncHTTPTransport(local_address="0.0.0.0", retries=1)
-    return httpx.AsyncClient(transport=transport, headers=headers, timeout=timeout)
+    """Create an AsyncClient that respects env proxies and avoids WSL2 IPv6 timeouts on Linux."""
+    has_proxy = any(os.environ.get(key) for key in _PROXY_ENV_KEYS)
+    if has_proxy:
+        return httpx.AsyncClient(
+            headers=headers,
+            timeout=timeout,
+            follow_redirects=True,
+        )
+
+    transport_kwargs: dict[str, object] = {"retries": 2}
+    if sys.platform.startswith("linux"):
+        transport_kwargs["local_address"] = "0.0.0.0"
+    transport = httpx.AsyncHTTPTransport(**transport_kwargs)
+    return httpx.AsyncClient(
+        transport=transport,
+        headers=headers,
+        timeout=timeout,
+        follow_redirects=True,
+    )

@@ -1260,7 +1260,13 @@
       ctx.clearRect(0, 0, W, H);
 
       const bars = (state.klineData && state.klineData.bars) || [];
-      if (!bars.length) return;
+      if (!bars.length) {
+        ctx.fillStyle = "#94a3b8";
+        ctx.font = "14px sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("本地暂无该标的日线行情，请先前往「数据中心」同步真实行情或加载演示数据", W / 2, H / 2);
+        return;
+      }
       const allSignals = (state.klineData && state.klineData.signals) || [];
       const signalByDate = new Map(allSignals.map((s) => [s.trade_date, s]));
       const anchorDatesSet = new Set(allSignals.map((s) => s.anchor_date));

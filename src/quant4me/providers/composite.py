@@ -13,6 +13,11 @@ from quant4me.providers.tencent import TencentProvider
 DEFAULT_BAR_PRIORITY: tuple[str, ...] = ("eastmoney", "sina", "tencent")
 
 
+def _format_exc(exc: Exception) -> str:
+    msg = str(exc).strip()
+    return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
+
+
 class CompositeProvider(DataProvider):
     """Multi-source fallback chain supporting provider injection and configurable priority."""
 
@@ -74,7 +79,7 @@ class CompositeProvider(DataProvider):
                 if not df.is_empty():
                     return df
             except Exception as exc:
-                errors.append(f"{provider.name}: {exc}")
+                errors.append(f"{provider.name}: {_format_exc(exc)}")
         raise RuntimeError(f"All stock list providers failed: {'; '.join(errors)}")
 
     async def fetch_quotes_meta(self, symbols: list[str]) -> pl.DataFrame:
@@ -87,7 +92,7 @@ class CompositeProvider(DataProvider):
                 if not df.is_empty():
                     return df
             except Exception as exc:
-                errors.append(f"{provider.name}: {exc}")
+                errors.append(f"{provider.name}: {_format_exc(exc)}")
         if errors:
             raise RuntimeError(f"All quote meta providers failed: {'; '.join(errors)}")
         return pl.DataFrame()
@@ -122,7 +127,7 @@ class CompositeProvider(DataProvider):
                     continue
                 return df, provider.name
             except Exception as exc:
-                errors.append(f"{provider.name}: {exc}")
+                errors.append(f"{provider.name}: {_format_exc(exc)}")
 
         if best_fallback is not None:
             return best_fallback

@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 from typing import Any
 
+import httpx
 import polars as pl
 
 from quant4me.core.models import (
@@ -16,7 +18,10 @@ from quant4me.providers.http_client import create_ipv4_client
 from quant4me.providers.validator import validate_bars_df
 
 _HEADERS = {
-    "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/126.0 Safari/537.36",
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+    ),
     "Referer": "https://quote.eastmoney.com/",
 }
 
@@ -28,60 +33,110 @@ def _parse_em_list_date(raw_val: Any) -> str | None:
     return None
 
 
+def _extract_diff_items(data: dict[str, Any]) -> list[dict[str, Any]]:
+    diff = data.get("diff") or []
+    if isinstance(diff, dict):
+        return [v for v in diff.values() if isinstance(v, dict)]
+    if isinstance(diff, list):
+        return [v for v in diff if isinstance(v, dict)]
+    return []
+
+
+async def _get_json_with_retry(
+    client: httpx.AsyncClient,
+    url: str,
+    params: dict[str, Any],
+    retries: int = 3,
+) -> dict[str, Any]:
+    last_exc: Exception | None = None
+    for attempt in range(retries):
+        try:
+            resp = await client.get(url, params=params)
+            resp.raise_for_status()
+            payload = resp.json()
+            return payload if isinstance(payload, dict) else {}
+        except (httpx.HTTPError, ValueError) as exc:
+            last_exc = exc
+            if attempt >= retries - 1:
+                raise
+            await asyncio.sleep(0.25 * (attempt + 1))
+    assert last_exc is not None
+    raise last_exc
+
+
 class EastmoneyProvider(DataProvider):
     """Eastmoney primary provider supporting full A-share list, raw/HFQ bars, exact pct_chg & turnover."""
 
     name = "eastmoney"
 
-    def __init__(self, timeout: float = 8.0) -> None:
+    def __init__(self, timeout: float = 10.0) -> None:
         self.timeout = timeout
 
     async def fetch_stock_list(self) -> pl.DataFrame:
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         url = "https://push2.eastmoney.com/api/qt/clist/get"
-        rows: list[dict[str, Any]] = []
-        page = 1
-        page_size = 500
+        page_size = 100
+        base_params = {
+            "pz": page_size,
+            "po": 0,
+            "np": 1,
+            "ut": "bd1d9ddb04089700cf9c27f6f7426281",
+            "fltt": 2,
+            "invt": 2,
+            "fid": "f12",
+            "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048",
+            "fields": "f12,f14,f26",
+        }
+        all_items: list[dict[str, Any]] = []
         async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
-            while True:
-                params = {
-                    "pn": page,
-                    "pz": page_size,
-                    "po": 0,
-                    "np": 1,
-                    "ut": "bd1d9ddb04089700cf9c27f6f7426281",
-                    "fltt": 2,
-                    "invt": 2,
-                    "fid": "f12",
-                    "fs": "m:0+t:6,m:0+t:80,m:1+t:2,m:1+t:23,m:0+t:81+s:2048",
-                    "fields": "f12,f14,f26",
+            payload1 = await _get_json_with_retry(client, url, {**base_params, "pn": 1})
+            data1 = payload1.get("data") or {}
+            total = int(data1.get("total") or 0)
+            diff1 = _extract_diff_items(data1)
+            if not diff1:
+                return pl.DataFrame()
+            all_items.extend(diff1)
+
+            step = len(diff1)
+            if total > step:
+                total_pages = min(100, (total + step - 1) // step)
+                sem = asyncio.Semaphore(6)
+
+                async def _fetch_page(page_no: int) -> list[dict[str, Any]]:
+                    async with sem:
+                        payload = await _get_json_with_retry(
+                            client, url, {**base_params, "pn": page_no}
+                        )
+                        return _extract_diff_items(payload.get("data") or {})
+
+                rest_pages = await asyncio.gather(
+                    *(_fetch_page(p) for p in range(2, total_pages + 1))
+                )
+                for page_items in rest_pages:
+                    all_items.extend(page_items)
+
+        rows: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in all_items:
+            code = str(item.get("f12", "")).strip()
+            name = str(item.get("f14", "")).strip()
+            if not code or name.startswith("PT") or name.endswith("退") or "退市" in name:
+                continue
+            norm = normalize_symbol(code)
+            if norm in seen:
+                continue
+            seen.add(norm)
+            rows.append(
+                {
+                    "symbol": norm,
+                    "code": norm.split(".", 1)[0],
+                    "name": name,
+                    "board": infer_board(norm),
+                    "list_date": _parse_em_list_date(item.get("f26")),
+                    "is_st": infer_is_st(name),
+                    "updated_at": now_iso,
                 }
-                resp = await client.get(url, params=params)
-                resp.raise_for_status()
-                data = resp.json().get("data") or {}
-                diff = data.get("diff") or []
-                if not diff:
-                    break
-                for item in diff:
-                    code = str(item.get("f12", "")).strip()
-                    name = str(item.get("f14", "")).strip()
-                    if not code or name.startswith("PT") or name.endswith("退") or "退市" in name:
-                        continue
-                    norm = normalize_symbol(code)
-                    rows.append(
-                        {
-                            "symbol": norm,
-                            "code": norm.split(".", 1)[0],
-                            "name": name,
-                            "board": infer_board(norm),
-                            "list_date": _parse_em_list_date(item.get("f26")),
-                            "is_st": infer_is_st(name),
-                            "updated_at": now_iso,
-                        }
-                    )
-                if len(diff) < page_size:
-                    break
-                page += 1
+            )
         return pl.DataFrame(rows) if rows else pl.DataFrame()
 
     async def fetch_daily_bars(
@@ -105,19 +160,21 @@ class EastmoneyProvider(DataProvider):
             "lmt": "10000",
         }
         async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
-            resp = await client.get(url, params={**base_params, "fqt": "0"})
-            resp.raise_for_status()
-            klines = (resp.json().get("data") or {}).get("klines") or []
+            raw_payload = await _get_json_with_retry(
+                client, url, {**base_params, "fqt": "0"}, retries=3
+            )
+            klines = (raw_payload.get("data") or {}).get("klines") or []
 
             hfq_map: dict[str, float] = {}
             if klines:
                 try:
-                    hfq_resp = await client.get(url, params={**base_params, "fqt": "2"})
-                    if hfq_resp.status_code == 200:
-                        for line in (hfq_resp.json().get("data") or {}).get("klines") or []:
-                            parts = str(line).split(",")
-                            if len(parts) >= 3:
-                                hfq_map[parts[0]] = float(parts[2])
+                    hfq_payload = await _get_json_with_retry(
+                        client, url, {**base_params, "fqt": "2"}, retries=2
+                    )
+                    for line in (hfq_payload.get("data") or {}).get("klines") or []:
+                        parts = str(line).split(",")
+                        if len(parts) >= 3:
+                            hfq_map[parts[0]] = float(parts[2])
                 except Exception:
                     hfq_map = {}
 

@@ -6,6 +6,7 @@
 
 ## 2026-12-01
 
+- **修复实盘选股清单与多源行情拉取**：修复 `create_ipv4_client` 代理环境变量失效与东方财富 `clist/get` 单页上限 100 截断分页问题；新增新浪全市场清单分页抓取并切换新浪日线至可用接口（`money.finance.sina.com.cn`）；优化 BaoStock `query_stock_basic` 与超时策略，统一空异常类名展示及无数据时 K 线弹窗引导提示。
 - **变更记录同步规范**：新增本变更记录文档并在 `AGENTS.md` 固化“每次改动后按日期倒序简洁记录至 `docs/CHANGELOG.md`”的协作规范。
 - **全区间异动扫描与单股多信号 K 线标记**：`ScreeningService` 支持 `[start_date, end_date]` 与指定标的过滤；新增 `SignalEvaluator.inspect_stock_signals_kline` 与 `POST /api/stocks/{symbol}/signals-kline`，K 线弹窗对所有策略自动标注区间内全部 `(T -> T+k)` 异动与 `T+1/3/5/10` 收益（`9b518ff`、`54e664b`）。
 
