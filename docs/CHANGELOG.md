@@ -1,0 +1,21 @@
+# 项目变更记录 (Changelog)
+
+> 按时间顺序在文件末尾**简洁追加**每次功能开发、修复或架构调整要点（每次 1~3 条），具体实现与规范详见 [AGENTS.md](../AGENTS.md)。
+
+---
+
+## 2026-11-29
+
+- **项目初始化与双栈看板**：建立六层单向分层架构（Polars + DuckDB/Parquet + FastAPI），实现 `volume_surge` / `shrink_surge` 策略自动发现注册、零构建内置看板与 IPv4/IPv6 双栈服务（`faf1fda`、`e083adc`）。
+- **行情质量与 WSL2 兼容**：新增入库清洗与质量审计（`validator.py`）、IPv4 绑定 HTTP 传输（规避 WSL2 IPv6 超时）以及 `999xxx` 隔离演示数据（`704f726`）。
+
+## 2026-11-30
+
+- **数据源依赖注入与优先级透传**：`DataProvider` 补齐默认接口，`CompositeProvider` 与 `DataSyncService` 支持构造函数注入，并打通 `settings.yaml` 中 `provider_priority` 动态排序（`31794bb`）。
+- **移除策略 YAML，统一 WebUI 调参回测**：策略预设改为从 `ParamModel` 自动初始化并持久化至 DuckDB `strategy_presets` 表；选股页与历史回测页共享左侧参数框，支持保存、另存与删除自定义预设（`eece254`）。
+- **手动智能差量补数**：默认同步/补数窗口设为最近 1 年（可选半年~5 年或自定义区间），按每只股票本地 `min_date` / `max_date` 双向精准补齐缺失区间，支持 WebUI / API / CLI 手动触发（`7661005`）。
+
+## 2026-12-01
+
+- **全区间异动扫描与单股多信号 K 线标记**：`ScreeningService` 支持 `[start_date, end_date]` 与指定标的过滤；新增 `SignalEvaluator.inspect_stock_signals_kline` 与 `POST /api/stocks/{symbol}/signals-kline`，K 线弹窗对所有策略自动标注区间内全部 `(T -> T+k)` 异动与 `T+1/3/5/10` 收益（`9b518ff`、`54e664b`）。
+- **变更记录同步规范**：新增本变更记录文档并在 `AGENTS.md` 固化“每次改动后简洁追加变更至 `docs/CHANGELOG.md`”的协作规范。
