@@ -79,6 +79,7 @@ export const EvaluatorPage: React.FC<Props> = ({
         strategy_id: selectedStrategyId,
         params,
         universe,
+        period: universe.period || "day",
         start_date: startDate || null,
         end_date: endDate || null,
         symbols: syms,

@@ -12,10 +12,12 @@ from quant4me.core.models import (
     EvaluateResponse,
     HistoricalSignalRecord,
     HorizonStat,
+    KlinePeriod,
     MonthlySignalCount,
     UniverseConfig,
     normalize_symbol,
 )
+from quant4me.core.resample import resample_stock_bars_df
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import get_strategy_cls
 
@@ -88,11 +90,13 @@ class SignalEvaluator:
         end_date: str | None = None,
         symbols: list[str] | None = None,
         limit: int = 500,
+        period: KlinePeriod | None = None,
     ) -> EvaluateResponse:
         t0 = time.perf_counter()
         strategy_cls = get_strategy_cls(strategy_id)
         strategy = strategy_cls()
         params = strategy_cls.ParamModel.model_validate(params_dict or {})
+        eff_period: KlinePeriod = period or universe_config.period or "day"
 
         norm_syms = (
             [normalize_symbol(s) for s in symbols if s and s.strip()]
@@ -103,6 +107,9 @@ class SignalEvaluator:
             norm_syms = None
 
         bars_df = self.repo.load_bars(symbols=norm_syms)
+        if eff_period != "day" and not bars_df.is_empty():
+            bars_df = resample_stock_bars_df(bars_df, period=eff_period)
+
         stocks_df = self.repo.load_stocks()
         if bars_df.is_empty():
             return EvaluateResponse(
@@ -110,6 +117,7 @@ class SignalEvaluator:
                 strategy_name=strategy_cls.display_name,
                 start_date=start_date or "",
                 end_date=end_date or "",
+                period=eff_period,
                 total_signals=0,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
                 horizon_stats=[],
@@ -145,6 +153,7 @@ class SignalEvaluator:
                 strategy_name=strategy_cls.display_name,
                 start_date=eff_start.isoformat(),
                 end_date=eff_end.isoformat(),
+                period=eff_period,
                 total_signals=0,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
                 horizon_stats=[
@@ -224,6 +233,7 @@ class SignalEvaluator:
             strategy_name=strategy_cls.display_name,
             start_date=eff_start.isoformat(),
             end_date=eff_end.isoformat(),
+            period=eff_period,
             total_signals=enriched.height,
             elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
             horizon_stats=horizon_stats,
@@ -240,14 +250,16 @@ class SignalEvaluator:
         start_date: str | None = None,
         end_date: str | None = None,
         center_date: str | None = None,
-        limit: int = 250,
+        limit: int = 2500,
         adjust: str = "none",
+        period: KlinePeriod | None = None,
     ) -> dict[str, Any]:
         """Return K-line bars and ALL strategy signals within the visible date interval."""
         norm = normalize_symbol(symbol)
         strategy_cls = get_strategy_cls(strategy_id)
         strategy = strategy_cls()
         params = strategy_cls.ParamModel.model_validate(params_dict or {})
+        eff_period: KlinePeriod = period or (universe_dict or {}).get("period") or "day"
 
         kline = self.repo.get_stock_kline(
             symbol=norm,
@@ -256,6 +268,7 @@ class SignalEvaluator:
             center_date=center_date,
             limit=limit,
             adjust=adjust,
+            period=eff_period,
         )
         if not kline["bars"]:
             return {
@@ -272,18 +285,25 @@ class SignalEvaluator:
         vis_end = dt.date.fromisoformat(kline["bars"][-1]["trade_date"])
 
         raw_bars = self.repo.load_bars(symbols=[norm])
+        eff_adjust = "qfq" if adjust == "qfq" else "none"
+        eval_bars = (
+            resample_stock_bars_df(raw_bars, period=eff_period, adjust=eff_adjust)
+            if eff_period != "day"
+            else raw_bars
+        )
         stock_meta = self.repo.load_stocks().filter(pl.col("symbol") == norm)
         single_universe = UniverseConfig(
             exclude_suspended=bool((universe_dict or {}).get("exclude_suspended", True)),
             exclude_st=False,
             min_listed_days=0,
             boards=[*ALL_BOARDS, "other"],
+            period=eff_period,
         )
 
-        active = _compute_forward_returns(raw_bars)
+        active = _compute_forward_returns(eval_bars)
         context = self.repo.build_strategy_context()
         signals_df = strategy.run_scan(
-            bars_df=raw_bars,
+            bars_df=eval_bars,
             stocks_df=stock_meta,
             params=params,
             universe=single_universe,

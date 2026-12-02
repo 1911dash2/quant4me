@@ -8,7 +8,14 @@ from typing import Any
 
 import polars as pl
 
-from quant4me.core.models import ScreenResponse, SignalHit, UniverseConfig, normalize_symbol
+from quant4me.core.models import (
+    KlinePeriod,
+    ScreenResponse,
+    SignalHit,
+    UniverseConfig,
+    normalize_symbol,
+)
+from quant4me.core.resample import period_bucket_start, resample_stock_bars_df
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import get_strategy_cls
 from quant4me.universe.filter import (
@@ -34,6 +41,7 @@ class ScreeningService:
         end_date: str | None = None,
         symbols: list[str] | None = None,
         limit: int = 1000,
+        period: KlinePeriod | None = None,
     ) -> ScreenResponse:
         t0 = time.perf_counter()
         eff_strategy_id = strategy_id
@@ -44,6 +52,7 @@ class ScreeningService:
         strategy = strategy_cls()
         params = strategy_cls.ParamModel.model_validate(eff_params_dict)
         universe = UniverseConfig.model_validate(eff_universe_dict)
+        eff_period: KlinePeriod = period or universe.period or "day"
 
         latest_str = self.repo.get_latest_trade_date()
         if start_date:
@@ -55,6 +64,7 @@ class ScreeningService:
                     target_date="",
                     start_date=start_date,
                     end_date="",
+                    period=eff_period,
                     total_candidates=0,
                     hit_count=0,
                     elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
@@ -64,6 +74,7 @@ class ScreeningService:
             eff_end = dt.date.fromisoformat(eff_end_str)
             if eff_start > eff_end:
                 raise ValueError("扫描起始日不能晚于截止日")
+            match_start = eff_start
         else:
             eff_end_str = target_date or end_date or latest_str
             if not eff_end_str:
@@ -71,6 +82,7 @@ class ScreeningService:
                     strategy_id=eff_strategy_id,
                     strategy_name=strategy_cls.display_name,
                     target_date="",
+                    period=eff_period,
                     total_candidates=0,
                     hit_count=0,
                     elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
@@ -78,6 +90,7 @@ class ScreeningService:
                 )
             eff_end = dt.date.fromisoformat(eff_end_str)
             eff_start = eff_end
+            match_start = period_bucket_start(eff_end, eff_period)
 
         norm_syms = (
             [normalize_symbol(s) for s in symbols if s and s.strip()]
@@ -87,10 +100,19 @@ class ScreeningService:
         if norm_syms == []:
             norm_syms = None
 
-        lookback_start = eff_start - dt.timedelta(days=200)
+        if eff_period == "day":
+            lookback_start: dt.date | None = eff_start - dt.timedelta(days=200)
+        elif eff_period == "week":
+            lookback_start = match_start - dt.timedelta(days=1200)
+        else:
+            lookback_start = None
+
         bars_df = self.repo.load_bars(
             start_date=lookback_start, end_date=eff_end, symbols=norm_syms
         )
+        if eff_period != "day" and not bars_df.is_empty():
+            bars_df = resample_stock_bars_df(bars_df, period=eff_period)
+
         stocks_df = self.repo.load_stocks()
 
         if bars_df.is_empty():
@@ -100,6 +122,7 @@ class ScreeningService:
                 target_date=eff_end.isoformat(),
                 start_date=eff_start.isoformat(),
                 end_date=eff_end.isoformat(),
+                period=eff_period,
                 total_candidates=0,
                 hit_count=0,
                 elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),
@@ -108,13 +131,13 @@ class ScreeningService:
 
         meta_bars = attach_stock_meta(bars_df, stocks_df)
         filtered_universe = apply_universe_filter(meta_bars, universe)
-        if eff_start == eff_end:
+        if not start_date and eff_period == "day":
             total_candidates = count_candidates_on_date(
                 filtered_universe, eff_end, exclude_suspended=universe.exclude_suspended
             )
         else:
             win_df = filtered_universe.filter(
-                (pl.col("trade_date") >= pl.lit(eff_start))
+                (pl.col("trade_date") >= pl.lit(match_start))
                 & (pl.col("trade_date") <= pl.lit(eff_end))
             )
             if universe.exclude_suspended:
@@ -134,7 +157,7 @@ class ScreeningService:
 
         range_hits = (
             signals_df.filter(
-                (pl.col("trade_date") >= pl.lit(eff_start))
+                (pl.col("trade_date") >= pl.lit(match_start))
                 & (pl.col("trade_date") <= pl.lit(eff_end))
             ).sort(["trade_date", "volume_ratio", "pct_chg"], descending=[True, True, True])
             if not signals_df.is_empty()
@@ -195,6 +218,7 @@ class ScreeningService:
             target_date=eff_end.isoformat(),
             start_date=eff_start.isoformat(),
             end_date=eff_end.isoformat(),
+            period=eff_period,
             total_candidates=total_candidates,
             hit_count=total_hit_count,
             elapsed_ms=round((time.perf_counter() - t0) * 1000, 2),

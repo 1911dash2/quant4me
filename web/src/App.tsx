@@ -21,6 +21,7 @@ const DEFAULT_UNIVERSE: UniverseConfig = {
   exclude_st: false,
   min_listed_days: 0,
   boards: ["sh_main", "sz_main", "chinext", "star", "bse"],
+  period: "day",
 };
 
 export const App: React.FC = () => {
@@ -125,6 +126,7 @@ export const App: React.FC = () => {
         strategy_id: selectedStrategyId,
         params,
         universe,
+        period: universe.period || "day",
         target_date: isRange ? null : targetDate || null,
         start_date: isRange ? screenStartDate || null : null,
         end_date: isRange ? screenEndDate || null : null,

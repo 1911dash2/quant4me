@@ -20,6 +20,7 @@ from quant4me.config import (
 )
 from quant4me.core.models import (
     CommodityStockLink,
+    KlinePeriod,
     SignalHit,
     SpreadLeg,
     SpreadRecipe,
@@ -71,6 +72,7 @@ class ScreenRequest(BaseModel):
     end_date: str | None = None
     symbols: list[str] = Field(default_factory=list)
     limit: int = Field(default=1000, ge=1, le=5000)
+    period: KlinePeriod | None = None
 
 
 class EvaluateRequest(BaseModel):
@@ -81,6 +83,7 @@ class EvaluateRequest(BaseModel):
     end_date: str | None = None
     symbols: list[str] = Field(default_factory=list)
     limit: int = Field(default=500, ge=1, le=2000)
+    period: KlinePeriod | None = None
 
 
 class StockSignalsKlineRequest(BaseModel):
@@ -88,10 +91,11 @@ class StockSignalsKlineRequest(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
     universe: dict[str, Any] = Field(default_factory=dict)
     adjust: Literal["none", "qfq"] = "none"
+    period: KlinePeriod | None = None
     start_date: str | None = None
     end_date: str | None = None
     center_date: str | None = None
-    limit: int = Field(default=250, ge=20, le=2500)
+    limit: int = Field(default=2500, ge=20, le=5000)
 
 
 class PresetSaveRequest(BaseModel):
@@ -348,6 +352,7 @@ def create_app(
                 end_date=req.end_date,
                 symbols=req.symbols or None,
                 limit=req.limit,
+                period=req.period,
             )
             return res.model_dump()
         except Exception as exc:
@@ -365,6 +370,7 @@ def create_app(
                 end_date=req.end_date,
                 symbols=req.symbols or None,
                 limit=req.limit,
+                period=req.period,
             )
             return res.model_dump()
         except Exception as exc:
@@ -390,7 +396,8 @@ def create_app(
     async def stock_kline(
         symbol: str,
         adjust: Literal["none", "qfq"] = "none",
-        limit: int = Query(default=160, ge=20, le=2500),
+        period: KlinePeriod = "day",
+        limit: int = Query(default=2500, ge=20, le=5000),
         start_date: str | None = None,
         end_date: str | None = None,
         center_date: str | None = None,
@@ -402,6 +409,7 @@ def create_app(
             center_date=center_date,
             limit=limit,
             adjust=adjust,
+            period=period,
         )
 
     @app.post("/api/stocks/{symbol}/signals-kline")
@@ -419,6 +427,7 @@ def create_app(
                 center_date=req.center_date,
                 limit=req.limit,
                 adjust=req.adjust,
+                period=req.period,
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -543,7 +552,8 @@ def create_app(
         symbol: str,
         start_date: str | None = None,
         end_date: str | None = None,
-        limit: int = Query(default=500, ge=20, le=2500),
+        limit: int = Query(default=1500, ge=20, le=5000),
+        period: KlinePeriod = "day",
     ) -> dict[str, Any]:
         try:
             return commodity_service.get_commodity_series(
@@ -551,6 +561,7 @@ def create_app(
                 start_date=start_date,
                 end_date=end_date,
                 limit=limit,
+                period=period,
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc

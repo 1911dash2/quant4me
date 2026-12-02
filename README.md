@@ -48,9 +48,9 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 
 ### 核心功能模块
 
-- **选股工作台**：支持 WebUI 可视化参数框调参、预设另存与删除、全 A 股过滤池、导出通达信 `.txt` / `CSV`、点击结果弹出带 `[T 基准]` 与 `[T+k]` 标记的 K 线交互图，并在详情弹窗联动展示关联化工/大宗品景气走势。
-- **历史信号统计**：左侧共享参数框支持边调参边跑回测，向量化回溯 `T+1 / T+3 / T+5 / T+10` 胜率与收益分布，点击历史信号可回看当时 K 线。
-- **大宗/化工看板**：独立分表管理化工现货、期货主力、基差与加工费价差配方（如 PTA 加工费、MTO 利润），支持 1Y/3Y 分位数进度条、底部拐头/加工费走阔等异动雷达、本地长/宽表 CSV 导入及关联 A 股龙头一键跳转看盘。
+- **选股工作台**：支持 WebUI 可视化参数框调参、预设另存与删除、**日/周/月/季/年五档 K 线周期直接选股**、全 A 股过滤池、导出通达信 `.txt` / `CSV`、点击结果弹出支持**鼠标滚轮无级缩放、拖拽平移与底部缩略滑块**且默认前复权（`qfq`）的 K 线交互图（标注 `[T 基准]` 与 `[T+k]`），并在详情弹窗联动展示关联化工/大宗品景气走势。
+- **历史信号统计**：左侧共享参数框支持边调参边跑回测，按所选 K 线周期向量化回溯 `T+1 / T+3 / T+5 / T+10` 个周期的胜率与收益分布，点击历史信号可回看当时 K 线。
+- **大宗/化工看板**：独立分表管理化工现货、期货主力、基差与加工费价差配方（如 PTA 加工费、MTO 利润），支持日/周/月/季/年切换与动态缩放拖拽走势图、1Y/3Y 分位数进度条、底部拐头/加工费走阔等异动雷达、本地长/宽表 CSV 导入及关联 A 股龙头一键跳转看盘。
 - **数据管理中心**：一键加载 3 年演示数据（同步初始化 A 股与化工演示序列），支持手动触发**智能差量补数**（默认最近 1 年，可选半年/2年/3年/5年或自定义日期区间；先核对每只股票本地 `min_date` / `max_date`，自动向前补齐历史并按 `max_date` 仅拉取缺失增量），以及指定代码、抽样或全市场断点续传。
 
 ## 命令行工作流
@@ -65,11 +65,13 @@ QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
 .venv/bin/quant4me sync --backfill --start-date 2024-01-01 --end-date 2026-11-30
 .venv/bin/quant4me sync --progressive --years 3
 
-# 3. 执行选股并导出通达信自选股列表
+# 3. 执行选股并导出通达信自选股列表（支持 --period day|week|month|quarter|year）
 .venv/bin/quant4me screen --preset volume_surge --export-tdx hits.txt
+.venv/bin/quant4me screen --preset volume_surge --period week
 
-# 4. 统计历史信号胜率与 T+1/3/5/10 收益分布
+# 4. 统计历史信号胜率与 T+1/3/5/10 收益分布（支持 --period 多周期评估）
 .venv/bin/quant4me evaluate --preset volume_surge
+.venv/bin/quant4me evaluate --preset volume_surge --period week
 
 # 5. 大宗商品与化工数据管理（演示 / 在线同步 / CSV 导入 / 景气度雷达）
 .venv/bin/quant4me commodity seed

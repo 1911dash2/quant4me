@@ -14,12 +14,14 @@ import yaml
 from quant4me.core.models import (
     BOARD_LABELS,
     CommodityStockLink,
+    KlinePeriod,
     SpreadLeg,
     SpreadRecipe,
     StrategyContext,
     normalize_commodity_symbol,
     normalize_symbol,
 )
+from quant4me.core.resample import resample_stock_bars_df
 
 STOCKS_SCHEMA: dict[str, pl.DataType] = {
     "symbol": pl.Utf8,
@@ -579,8 +581,9 @@ class MarketRepository:
         start_date: str | None = None,
         end_date: str | None = None,
         center_date: str | None = None,
-        limit: int = 160,
+        limit: int = 2500,
         adjust: str = "none",
+        period: KlinePeriod = "day",
     ) -> dict[str, Any]:
         norm = normalize_symbol(symbol)
         stocks_df = self.load_stocks()
@@ -611,24 +614,14 @@ class MarketRepository:
 
         df = self.load_bars(symbols=[norm])
         if df.is_empty():
-            return {"stock": stock_info, "adjust": adjust, "bars": []}
+            return {"stock": stock_info, "adjust": adjust, "period": period, "bars": []}
 
-        df = df.sort("trade_date")
+        eff_adjust = "qfq" if adjust == "qfq" else "none"
+        df = resample_stock_bars_df(df, period=period, adjust=eff_adjust)
+        if df.is_empty():
+            return {"stock": stock_info, "adjust": adjust, "period": period, "bars": []}
 
-        # Compute MAs on full history before slicing window
-        if adjust == "qfq":
-            latest_adj = float(df["adj_factor"][-1] or 1.0)
-            if latest_adj <= 0:
-                latest_adj = 1.0
-            factor_expr = pl.col("adj_factor") / pl.lit(latest_adj)
-            df = df.with_columns(
-                (pl.col("open") * factor_expr).round(2).alias("open"),
-                (pl.col("high") * factor_expr).round(2).alias("high"),
-                (pl.col("low") * factor_expr).round(2).alias("low"),
-                (pl.col("close") * factor_expr).round(2).alias("close"),
-            )
-
-        df = df.with_columns(
+        df = df.sort("trade_date").with_columns(
             pl.col("close").rolling_mean(window_size=5).round(2).alias("ma5"),
             pl.col("close").rolling_mean(window_size=10).round(2).alias("ma10"),
             pl.col("close").rolling_mean(window_size=20).round(2).alias("ma20"),
@@ -680,7 +673,7 @@ class MarketRepository:
                     "ma60": float(row["ma60"]) if row["ma60"] is not None else None,
                 }
             )
-        return {"stock": stock_info, "adjust": adjust, "bars": bars}
+        return {"stock": stock_info, "adjust": adjust, "period": period, "bars": bars}
 
     def default_snapshot_path(self) -> Path:
         return self.data_dir / "snapshots" / "quant4me-data-snapshot.tar.gz"

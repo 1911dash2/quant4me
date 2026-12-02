@@ -1,8 +1,19 @@
+export type KlinePeriod = "day" | "week" | "month" | "quarter" | "year";
+
+export const PERIOD_LABELS: Record<KlinePeriod, string> = {
+  day: "日K",
+  week: "周K",
+  month: "月K",
+  quarter: "季K",
+  year: "年K",
+};
+
 export interface UniverseConfig {
   exclude_suspended: boolean;
   exclude_st: boolean;
   min_listed_days: number;
   boards: string[];
+  period?: KlinePeriod;
 }
 
 export interface VolumeSurgeRule {
@@ -58,6 +69,7 @@ export interface ScreenResponse {
   target_date: string;
   start_date?: string;
   end_date?: string;
+  period?: KlinePeriod;
   total_candidates: number;
   hit_count: number;
   elapsed_ms: number;
@@ -105,6 +117,7 @@ export interface HistoricalSignalRecord {
 export interface StockSignalsKlineResponse extends KlineResponse {
   strategy_id: string;
   strategy_name: string;
+  period?: KlinePeriod;
   start_date: string;
   end_date: string;
   signal_count: number;
@@ -116,6 +129,7 @@ export interface EvaluateResponse {
   strategy_name: string;
   start_date: string;
   end_date: string;
+  period?: KlinePeriod;
   total_signals: number;
   elapsed_ms: number;
   horizon_stats: HorizonStat[];

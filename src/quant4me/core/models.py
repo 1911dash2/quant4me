@@ -17,6 +17,16 @@ BOARD_LABELS: dict[str, str] = {
 
 ALL_BOARDS: list[str] = ["sh_main", "sz_main", "chinext", "star", "bse"]
 
+KlinePeriod = Literal["day", "week", "month", "quarter", "year"]
+
+PERIOD_LABELS: dict[str, str] = {
+    "day": "日K",
+    "week": "周K",
+    "month": "月K",
+    "quarter": "季K",
+    "year": "年K",
+}
+
 
 def normalize_symbol(code_or_symbol: str) -> str:
     """Normalize A-share ticker code to XXXXXX.SH / XXXXXX.SZ / XXXXXX.BJ."""
@@ -96,6 +106,10 @@ class UniverseConfig(BaseModel):
         default_factory=lambda: list(ALL_BOARDS),
         description="纳入扫描的板块列表",
     )
+    period: KlinePeriod = Field(
+        default="day",
+        description="K线周期 (day/week/month/quarter/year)",
+    )
 
 
 class StockMeta(BaseModel):
@@ -135,6 +149,7 @@ class ScreenResponse(BaseModel):
     target_date: str
     start_date: str = ""
     end_date: str = ""
+    period: KlinePeriod = "day"
     total_candidates: int
     hit_count: int
     elapsed_ms: float
@@ -184,6 +199,7 @@ class EvaluateResponse(BaseModel):
     strategy_name: str
     start_date: str
     end_date: str
+    period: KlinePeriod = "day"
     total_signals: int
     elapsed_ms: float
     horizon_stats: list[HorizonStat]

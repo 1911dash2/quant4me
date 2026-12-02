@@ -54,6 +54,13 @@ def main() -> None:
     p_screen.add_argument("--start-date", type=str, default=None)
     p_screen.add_argument("--end-date", type=str, default=None)
     p_screen.add_argument("--symbols", type=str, default="", help="逗号分隔代码，留空扫全池")
+    p_screen.add_argument(
+        "--period",
+        type=str,
+        default=None,
+        choices=["day", "week", "month", "quarter", "year"],
+        help="K线周期 (默认读取预设，缺省为 day)",
+    )
     p_screen.add_argument("--export-tdx", type=str, default=None)
     p_screen.add_argument("--export-csv", type=str, default=None)
 
@@ -62,6 +69,13 @@ def main() -> None:
     p_eval.add_argument("--start-date", type=str, default=None)
     p_eval.add_argument("--end-date", type=str, default=None)
     p_eval.add_argument("--symbols", type=str, default="", help="逗号分隔代码，留空扫全池")
+    p_eval.add_argument(
+        "--period",
+        type=str,
+        default=None,
+        choices=["day", "week", "month", "quarter", "year"],
+        help="K线周期 (默认读取预设，缺省为 day)",
+    )
 
     p_check = sub.add_parser("check-data", help="审计本地行情数据质量并可选清理演示/残缺数据")
     p_check.add_argument("--clean", action="store_true", help="清理模拟演示(seed)与截断残缺股票")
@@ -166,6 +180,7 @@ def main() -> None:
             start_date=args.start_date,
             end_date=args.end_date,
             symbols=codes,
+            period=args.period,
         )
         date_label = (
             f"{res.start_date}~{res.end_date}"
@@ -200,6 +215,7 @@ def main() -> None:
             start_date=args.start_date,
             end_date=args.end_date,
             symbols=codes,
+            period=args.period,
         )
         print(
             f"[{res.strategy_name}] 区间={res.start_date}~{res.end_date} "

@@ -2,6 +2,8 @@ import React, { useState } from "react";
 import { Play, Save, Plus, Trash2, CopyPlus } from "lucide-react";
 import {
   BOARD_LABELS,
+  PERIOD_LABELS,
+  type KlinePeriod,
   type StrategyMeta,
   type StrategyPreset,
   type UniverseConfig,
@@ -45,6 +47,7 @@ interface Props {
 }
 
 const ALL_BOARD_KEYS = ["sh_main", "sz_main", "chinext", "star", "bse"];
+const ALL_PERIOD_KEYS: KlinePeriod[] = ["day", "week", "month", "quarter", "year"];
 
 export const StrategyConfigPanel: React.FC<Props> = ({
   strategies,
@@ -407,6 +410,26 @@ export const StrategyConfigPanel: React.FC<Props> = ({
 
       {/* Universe Filter */}
       <div className="space-y-2.5 border-t border-slate-800 pt-3">
+        <div className="space-y-1.5 pb-1">
+          <div className="text-xs font-semibold text-slate-300">K线周期 (选股/回测/看盘同步)</div>
+          <div className="flex rounded-lg border border-slate-800 bg-slate-950 p-1 text-xs">
+            {ALL_PERIOD_KEYS.map((p) => {
+              const cur = (universe.period || "day") === p;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  onClick={() => onChangeUniverse({ ...universe, period: p })}
+                  className={`flex-1 rounded-md py-1 font-medium transition ${
+                    cur ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {PERIOD_LABELS[p]}
+                </button>
+              );
+            })}
+          </div>
+        </div>
         <div className="text-xs font-semibold text-slate-300">股票池范围 (默认全A仅除停牌)</div>
         <div className="flex flex-wrap gap-1.5">
           {ALL_BOARD_KEYS.map((b) => {

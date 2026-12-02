@@ -10,9 +10,11 @@ import polars as pl
 from quant4me.core.models import (
     CommodityMeta,
     CommoditySyncStatus,
+    KlinePeriod,
     normalize_commodity_symbol,
     normalize_symbol,
 )
+from quant4me.core.resample import resample_commodity_bars_df
 from quant4me.factors.commodity import (
     compute_commodity_radar,
     compute_spread_series,
@@ -329,7 +331,8 @@ class CommodityService:
         symbol: str,
         start_date: str | None = None,
         end_date: str | None = None,
-        limit: int = 500,
+        limit: int = 1500,
+        period: KlinePeriod = "day",
     ) -> dict[str, Any]:
         self.repo.ensure_commodity_baseline()
         norm = normalize_commodity_symbol(symbol)
@@ -385,10 +388,14 @@ class CommodityService:
         if series_df.is_empty():
             return {
                 "commodity": meta_info,
+                "period": period,
                 "percentiles": {"p20": None, "p50": None, "p80": None},
                 "bars": [],
                 "linked_stocks": list(seen_stocks.values()),
             }
+
+        if period != "day":
+            series_df = resample_commodity_bars_df(series_df, period=period)
 
         sorted_all = sorted(float(p) for p in series_df["price"].to_list())
         percentiles = {
@@ -409,6 +416,9 @@ class CommodityService:
             {
                 "trade_date": r["trade_date"].isoformat(),
                 "price": round(float(r["price"]), 2),
+                "open": round(float(r["open"]), 2) if r.get("open") is not None else None,
+                "high": round(float(r["high"]), 2) if r.get("high") is not None else None,
+                "low": round(float(r["low"]), 2) if r.get("low") is not None else None,
                 "ref_futures_price": (
                     round(float(r["ref_futures_price"]), 2)
                     if r.get("ref_futures_price") is not None
@@ -427,6 +437,7 @@ class CommodityService:
         ]
         return {
             "commodity": meta_info,
+            "period": period,
             "percentiles": percentiles,
             "bars": bars,
             "linked_stocks": list(seen_stocks.values()),

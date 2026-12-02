@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { X, Loader2 } from "lucide-react";
 import { api } from "../api/client";
-import type {
-  HistoricalSignalRecord,
-  StockLinkedCommodity,
-  StockSignalsKlineResponse,
-  UniverseConfig,
+import {
+  PERIOD_LABELS,
+  type HistoricalSignalRecord,
+  type KlinePeriod,
+  type StockLinkedCommodity,
+  type StockSignalsKlineResponse,
+  type UniverseConfig,
 } from "../types";
 
 export interface SelectedSignalFocus {
@@ -28,6 +30,34 @@ interface Props {
   onClose: () => void;
 }
 
+const PERIOD_KEYS: KlinePeriod[] = ["day", "week", "month", "quarter", "year"];
+
+function computeZoomWindowPct(
+  bars: { trade_date: string }[],
+  mode: string,
+  focusDate?: string
+): [number, number] {
+  const n = bars.length;
+  if (n <= 1) return [0, 100];
+  if (mode === "all" || mode === "custom") return [0, 100];
+  if (mode === "focus" && focusDate) {
+    let idx = bars.findIndex((b) => b.trade_date >= focusDate);
+    if (idx < 0) idx = n - 1;
+    const span = Math.min(n, 90);
+    let s = Math.max(0, idx - Math.floor(span * 0.65));
+    let e = Math.min(n, s + span);
+    if (e - s < span) s = Math.max(0, e - span);
+    return [Math.round((s / n) * 100), Math.round((e / n) * 100)];
+  }
+  const calDays = mode === "125" ? 185 : mode === "250" ? 366 : mode === "750" ? 1096 : 185;
+  const d = new Date(bars[n - 1].trade_date);
+  d.setDate(d.getDate() - calDays);
+  const cutStr = d.toISOString().slice(0, 10);
+  const s = bars.findIndex((b) => b.trade_date >= cutStr);
+  if (s <= 0) return [0, 100];
+  return [Math.min(92, Math.round((s / n) * 100)), 100];
+}
+
 export const StockKlineModal: React.FC<Props> = ({
   signal,
   strategyId,
@@ -37,7 +67,8 @@ export const StockKlineModal: React.FC<Props> = ({
 }) => {
   const chartRef = useRef<HTMLDivElement | null>(null);
   const instanceRef = useRef<echarts.ECharts | null>(null);
-  const [adjust, setAdjust] = useState<"none" | "qfq">("none");
+  const [adjust, setAdjust] = useState<"none" | "qfq">("qfq");
+  const [period, setPeriod] = useState<KlinePeriod>(universe.period || "day");
   const [rangeMode, setRangeMode] = useState<string>("125");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -50,6 +81,7 @@ export const StockKlineModal: React.FC<Props> = ({
   useEffect(() => {
     setFocused(signal);
     if (signal) {
+      setPeriod(universe.period || "day");
       setRangeMode(signal.centerDate ? "focus" : "125");
     }
   }, [signal]);
@@ -57,7 +89,8 @@ export const StockKlineModal: React.FC<Props> = ({
   const fetchSignalsKline = async (
     targetSig: SelectedSignalFocus,
     mode = rangeMode,
-    adj = adjust
+    adj = adjust,
+    per = period
   ) => {
     setLoading(true);
     setError(null);
@@ -67,8 +100,8 @@ export const StockKlineModal: React.FC<Props> = ({
         params,
         universe,
         adjust: adj,
-        limit: mode === "focus" ? 120 : mode === "custom" ? 1500 : Number(mode) || 125,
-        center_date: mode === "focus" ? targetSig.centerDate || targetSig.triggerDate || null : null,
+        period: per,
+        limit: 2500,
         start_date: mode === "custom" ? startDate || null : null,
         end_date: mode === "custom" ? endDate || null : null,
       });
@@ -103,13 +136,14 @@ export const StockKlineModal: React.FC<Props> = ({
       setLinkedCommodities([]);
       return;
     }
+    const nextPeriod = universe.period || "day";
     const initialMode = signal.centerDate ? "focus" : rangeMode;
-    fetchSignalsKline(signal, initialMode, adjust);
+    fetchSignalsKline(signal, initialMode, adjust, nextPeriod);
     api
       .getStockCommodities(signal.symbol, 60)
       .then((res) => setLinkedCommodities(res.commodities || []))
       .catch(() => setLinkedCommodities([]));
-  }, [signal, adjust]);
+  }, [signal]);
 
   useEffect(() => {
     if (!chartRef.current || !klineData || !focused) return;
@@ -176,7 +210,12 @@ export const StockKlineModal: React.FC<Props> = ({
       }
     });
 
-    const startZoom = bars.length > 150 ? Math.max(0, Math.round(((bars.length - 120) / bars.length) * 100)) : 0;
+    const [startZoom, endZoom] = computeZoomWindowPct(
+      bars,
+      rangeMode,
+      focused.centerDate || focused.triggerDate
+    );
+    const kLabel = PERIOD_LABELS[period] || "日K";
 
     chart.setOption(
       {
@@ -217,7 +256,7 @@ export const StockKlineModal: React.FC<Props> = ({
           },
         },
         legend: {
-          data: ["日K", "MA5", "MA10", "MA20"],
+          data: [kLabel, "MA5", "MA10", "MA20"],
           top: 6,
           textStyle: { color: "#94a3b8", fontSize: 11 },
         },
@@ -263,21 +302,21 @@ export const StockKlineModal: React.FC<Props> = ({
           },
         ],
         dataZoom: [
-          { type: "inside", xAxisIndex: [0, 1], start: startZoom, end: 100 },
+          { type: "inside", xAxisIndex: [0, 1], start: startZoom, end: endZoom },
           {
             type: "slider",
             xAxisIndex: [0, 1],
             top: "92%",
             height: 18,
             start: startZoom,
-            end: 100,
+            end: endZoom,
             borderColor: "#334155",
             textStyle: { color: "#94a3b8" },
           },
         ],
         series: [
           {
-            name: "日K",
+            name: kLabel,
             type: "candlestick",
             data: ohlc,
             itemStyle: {
@@ -370,19 +409,50 @@ export const StockKlineModal: React.FC<Props> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+              {PERIOD_KEYS.map((pk) => (
+                <button
+                  key={pk}
+                  type="button"
+                  onClick={() => {
+                    setPeriod(pk);
+                    fetchSignalsKline(focused, rangeMode, adjust, pk);
+                  }}
+                  className={`rounded-md px-2 py-1 transition ${
+                    period === pk ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {PERIOD_LABELS[pk]}
+                </button>
+              ))}
+            </div>
             <select
               value={rangeMode}
               onChange={(e) => {
+                const prev = rangeMode;
                 const next = e.target.value;
                 setRangeMode(next);
-                if (next !== "custom") fetchSignalsKline(focused, next, adjust);
+                if (next === "custom") return;
+                if (prev === "custom") {
+                  fetchSignalsKline(focused, next, adjust, period);
+                  return;
+                }
+                if (instanceRef.current && klineData?.bars) {
+                  const [sz, ez] = computeZoomWindowPct(
+                    klineData.bars,
+                    next,
+                    focused.centerDate || focused.triggerDate
+                  );
+                  instanceRef.current.dispatchAction({ type: "dataZoom", start: sz, end: ez });
+                }
               }}
               className="rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white"
             >
               <option value="focus">聚焦信号附近</option>
-              <option value="125">近半年 K 线</option>
-              <option value="250">近 1 年 K 线</option>
-              <option value="750">近 3 年 K 线</option>
+              <option value="125">近半年视口</option>
+              <option value="250">近 1 年视口</option>
+              <option value="750">近 3 年视口</option>
+              <option value="all">全部历史</option>
               <option value="custom">自定义区间</option>
             </select>
             {rangeMode === "custom" && (
@@ -401,7 +471,7 @@ export const StockKlineModal: React.FC<Props> = ({
                 />
                 <button
                   type="button"
-                  onClick={() => fetchSignalsKline(focused, "custom", adjust)}
+                  onClick={() => fetchSignalsKline(focused, "custom", adjust, period)}
                   className="rounded bg-slate-800 px-2 py-1 text-sky-400 hover:bg-slate-700"
                 >
                   刷新
@@ -410,7 +480,10 @@ export const StockKlineModal: React.FC<Props> = ({
             )}
             <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
               <button
-                onClick={() => setAdjust("none")}
+                onClick={() => {
+                  setAdjust("none");
+                  fetchSignalsKline(focused, rangeMode, "none", period);
+                }}
                 className={`rounded-md px-2.5 py-1 transition ${
                   adjust === "none" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
                 }`}
@@ -418,7 +491,10 @@ export const StockKlineModal: React.FC<Props> = ({
                 不复权
               </button>
               <button
-                onClick={() => setAdjust("qfq")}
+                onClick={() => {
+                  setAdjust("qfq");
+                  fetchSignalsKline(focused, rangeMode, "qfq", period);
+                }}
                 className={`rounded-md px-2.5 py-1 transition ${
                   adjust === "qfq" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
                 }`}

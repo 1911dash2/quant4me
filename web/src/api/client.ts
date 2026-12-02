@@ -3,6 +3,7 @@ import type {
   CommoditySeriesResponse,
   CommoditySyncStatus,
   EvaluateResponse,
+  KlinePeriod,
   KlineResponse,
   ScreenResponse,
   SignalHit,
@@ -68,6 +69,7 @@ export const api = {
     strategy_id: string;
     params: Record<string, any>;
     universe: UniverseConfig;
+    period?: KlinePeriod;
     target_date?: string | null;
     start_date?: string | null;
     end_date?: string | null;
@@ -82,6 +84,7 @@ export const api = {
     strategy_id: string;
     params: Record<string, any>;
     universe: UniverseConfig;
+    period?: KlinePeriod;
     start_date?: string | null;
     end_date?: string | null;
     symbols?: string[];
@@ -94,6 +97,7 @@ export const api = {
   getStockKline: (params: {
     symbol: string;
     adjust: "none" | "qfq";
+    period?: KlinePeriod;
     limit?: number;
     startDate?: string;
     endDate?: string;
@@ -101,7 +105,8 @@ export const api = {
   }) => {
     const q = new URLSearchParams({
       adjust: params.adjust,
-      limit: String(params.limit ?? 160),
+      period: params.period ?? "day",
+      limit: String(params.limit ?? 2500),
     });
     if (params.startDate) q.set("start_date", params.startDate);
     if (params.endDate) q.set("end_date", params.endDate);
@@ -117,6 +122,7 @@ export const api = {
       params: Record<string, any>;
       universe: UniverseConfig;
       adjust: "none" | "qfq";
+      period?: KlinePeriod;
       start_date?: string | null;
       end_date?: string | null;
       center_date?: string | null;
@@ -184,9 +190,9 @@ export const api = {
       `/api/commodities/overview${qs ? `?${qs}` : ""}`
     );
   },
-  getCommoditySeries: (symbol: string, limit = 250) =>
+  getCommoditySeries: (symbol: string, limit = 2500, period: KlinePeriod = "day") =>
     request<CommoditySeriesResponse>(
-      `/api/commodities/${encodeURIComponent(symbol)}/series?limit=${limit}`
+      `/api/commodities/${encodeURIComponent(symbol)}/series?limit=${limit}&period=${encodeURIComponent(period)}`
     ),
   getStockCommodities: (symbol: string, limit = 60) =>
     request<StockCommoditiesResponse>(

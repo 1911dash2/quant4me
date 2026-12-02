@@ -170,7 +170,8 @@ quant4me/
 │   ├── config.py                   # 配置读取与路径解析
 │   ├── cli.py                      # CLI 入口 (seed / sync / screen / evaluate / serve 双栈启动)
 │   ├── core/
-│   │   └── models.py               # 代码标准化、板块推断、UniverseConfig、SignalHit 等领域模型
+│   │   ├── models.py               # 代码标准化、板块推断、UniverseConfig(含period)、SignalHit 等领域模型
+│   │   └── resample.py             # 个股与大宗商品日/周/月/季/年 Polars 动态前复权与 OHLCV 重采样引擎
 │   ├── providers/                  # L1 多源采集适配与自动降级链
 │   │   ├── base.py                 # DataProvider 抽象协议
 │   │   ├── http_client.py          # IPv4 绑定传输封装 (规避 WSL2 IPv6 超时)
@@ -253,7 +254,7 @@ quant4me/
 
 ## 6. 关键工程设计考量
 
-1. **原始行情 + 动态前复权分离**：如果直接落库“前复权价格”，每次公司分红送转都需要重新洗刷全量历史数据。本框架落库不复权原始 OHLCV 与 `adj_factor`，在 `MarketRepository.get_stock_kline(adjust="qfq")` 时以区间最新复权因子为基准动态折算，兼顾增量同步速度与历史 K 线连续性。
+1. **原始行情 + 动态前复权与多周期重采样分离**：如果直接落库“前复权价格”，每次公司分红送转都需要重新洗刷全量历史数据。本框架落库不复权原始 OHLCV 与 `adj_factor`，在 `MarketRepository.get_stock_kline(adjust="qfq")` 或非日线多周期重采样（`core/resample.py` 支持 `day/week/month/quarter/year`）时以最新复权因子先动态折算再聚合真实成交量/额，保留最新未完结周期并支持选股与历史信号评估全链路复用。
 2. **活跃交易日对齐（停牌 Immune）**：在 `evaluate_anchor_followup` 中，先剔除 `is_suspended=True` 或 `volume <= 0` 的停牌日再做 `.shift(offset).over("symbol")`，既防止了 `T` 日成交量为 0 导致的除零异常，又确保 `T+1 / T+2` 严格按**真实活跃交易日**偏移。
 3. **原子落盘并发安全**：`MarketRepository` 通过 `threading.RLock` 保护写入，先写 `.parquet.tmp` 再调用 `os.replace` 原子替换，防止后台渐进同步过程中并发读库读取到半成品文件。
 4. **双模前端与 WSL2 双栈监听**：服务默认通过 `uvicorn.Server.run(sockets=[s4, s6])` 同时绑定 IPv4 `0.0.0.0` 与 IPv6 `[::]`，确保 Windows 浏览器访问 `localhost`、`127.0.0.1` 或 WSL2 直连 IP 均能正常响应；同时优先挂载 `web/dist`（如已编译），否则无缝降级为内置零构建看板 `api/static/index.html`。

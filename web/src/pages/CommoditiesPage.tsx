@@ -2,10 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import * as echarts from "echarts";
 import { FlaskConical, RefreshCw, Upload, Sparkles, CandlestickChart } from "lucide-react";
 import { api } from "../api/client";
-import type {
-  CommoditiesOverviewResponse,
-  CommoditySeriesResponse,
-  CommoditySyncStatus,
+import {
+  PERIOD_LABELS,
+  type CommoditiesOverviewResponse,
+  type CommoditySeriesResponse,
+  type CommoditySyncStatus,
+  type KlinePeriod,
 } from "../types";
 import type { SelectedSignalFocus } from "../components/StockKlineModal";
 
@@ -15,6 +17,18 @@ interface Props {
 }
 
 const SIGNAL_OPTIONS = ["全部", "底部拐头", "创60日新高", "周度急涨", "加工费走阔", "高基差升水"];
+const PERIOD_KEYS: KlinePeriod[] = ["day", "week", "month", "quarter", "year"];
+
+function computeCommZoomStart(bars: { trade_date: string }[], mode: string): number {
+  const n = bars.length;
+  if (n <= 1 || mode === "all") return 0;
+  const calDays = mode === "125" ? 185 : mode === "250" ? 366 : mode === "750" ? 1096 : 366;
+  const d = new Date(bars[n - 1].trade_date);
+  d.setDate(d.getDate() - calDays);
+  const cut = d.toISOString().slice(0, 10);
+  const s = bars.findIndex((b) => b.trade_date >= cut);
+  return s > 0 ? Math.min(92, Math.round((s / n) * 100)) : 0;
+}
 
 export const CommoditiesPage: React.FC<Props> = ({ onInspectStock, onNotify }) => {
   const [category, setCategory] = useState("全部");
@@ -22,7 +36,8 @@ export const CommoditiesPage: React.FC<Props> = ({ onInspectStock, onNotify }) =
   const [search, setSearch] = useState("");
   const [overview, setOverview] = useState<CommoditiesOverviewResponse | null>(null);
   const [selectedSymbol, setSelectedSymbol] = useState("");
-  const [seriesLimit, setSeriesLimit] = useState(250);
+  const [period, setPeriod] = useState<KlinePeriod>("day");
+  const [rangeMode, setRangeMode] = useState<string>("250");
   const [seriesData, setSeriesData] = useState<CommoditySeriesResponse | null>(null);
   const [syncStatus, setSyncStatus] = useState<CommoditySyncStatus | null>(null);
 
@@ -57,12 +72,12 @@ export const CommoditiesPage: React.FC<Props> = ({ onInspectStock, onNotify }) =
       return;
     }
     api
-      .getCommoditySeries(selectedSymbol, seriesLimit)
+      .getCommoditySeries(selectedSymbol, 2500, period)
       .then(setSeriesData)
       .catch((err) =>
         onNotify(`加载商品序列失败: ${err instanceof Error ? err.message : String(err)}`)
       );
-  }, [selectedSymbol, seriesLimit]);
+  }, [selectedSymbol, period]);
 
   useEffect(() => {
     if (!syncStatus?.running) return;
@@ -110,6 +125,9 @@ export const CommoditiesPage: React.FC<Props> = ({ onInspectStock, onNotify }) =
       });
     }
 
+    const startZoom = computeCommZoomStart(bars, rangeMode);
+    const xAxisIndexes = hasBasis ? [0, 1] : [0];
+
     const option: echarts.EChartsOption = {
       backgroundColor: "#0b1222",
       tooltip: {
@@ -125,16 +143,29 @@ export const CommoditiesPage: React.FC<Props> = ({ onInspectStock, onNotify }) =
       },
       grid: hasBasis
         ? [
-            { left: 56, right: 18, top: 34, height: "54%" },
-            { left: 56, right: 18, top: "73%", height: "20%" },
+            { left: 56, right: 18, top: 34, height: "48%" },
+            { left: 56, right: 18, top: "67%", height: "17%" },
           ]
-        : [{ left: 56, right: 18, top: 34, bottom: 26 }],
+        : [{ left: 56, right: 18, top: 34, bottom: 42 }],
       xAxis: hasBasis
         ? [
             { type: "category", data: dates, axisLabel: { color: "#64748b", fontSize: 10 } },
             { type: "category", gridIndex: 1, data: dates, axisLabel: { show: false } },
           ]
         : [{ type: "category", data: dates, axisLabel: { color: "#64748b", fontSize: 10 } }],
+      dataZoom: [
+        { type: "inside", xAxisIndex: xAxisIndexes, start: startZoom, end: 100 },
+        {
+          type: "slider",
+          xAxisIndex: xAxisIndexes,
+          bottom: 4,
+          height: 16,
+          start: startZoom,
+          end: 100,
+          borderColor: "#334155",
+          textStyle: { color: "#94a3b8", fontSize: 10 },
+        },
+      ],
       yAxis: hasBasis
         ? [
             {
@@ -466,15 +497,43 @@ export const CommoditiesPage: React.FC<Props> = ({ onInspectStock, onNotify }) =
                     `P20=${seriesData?.percentiles.p20 ?? "-"} / P80=${seriesData?.percentiles.p80 ?? "-"}`}
                 </div>
               </div>
-              <select
-                value={seriesLimit}
-                onChange={(e) => setSeriesLimit(Number(e.target.value))}
-                className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
-              >
-                <option value={125}>近半年</option>
-                <option value={250}>近 1 年</option>
-                <option value={750}>近 3 年</option>
-              </select>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <div className="inline-flex rounded border border-slate-700 bg-slate-950 p-0.5 text-[11px]">
+                  {PERIOD_KEYS.map((pk) => (
+                    <button
+                      key={pk}
+                      type="button"
+                      onClick={() => setPeriod(pk)}
+                      className={`rounded px-1.5 py-0.5 transition ${
+                        period === pk ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+                      }`}
+                    >
+                      {PERIOD_LABELS[pk].replace("K", "")}
+                    </button>
+                  ))}
+                </div>
+                <select
+                  value={rangeMode}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setRangeMode(next);
+                    if (chartInstanceRef.current && seriesData?.bars) {
+                      const sz = computeCommZoomStart(seriesData.bars, next);
+                      chartInstanceRef.current.dispatchAction({
+                        type: "dataZoom",
+                        start: sz,
+                        end: 100,
+                      });
+                    }
+                  }}
+                  className="rounded border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-slate-200"
+                >
+                  <option value="125">近半年</option>
+                  <option value="250">近 1 年</option>
+                  <option value="750">近 3 年</option>
+                  <option value="all">全部历史</option>
+                </select>
+              </div>
             </div>
             <div ref={chartRef} className="h-72 w-full rounded-lg bg-[#0b1222]" />
           </div>

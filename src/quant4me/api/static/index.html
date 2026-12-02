@@ -129,7 +129,8 @@
       display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px;
     }
     .canvas-wrap { position: relative; padding: 10px 14px 14px; background: var(--panel); }
-    #klineCanvas { width: 100%; height: 500px; display: block; background: #0b1222; border-radius: 8px; }
+    #klineCanvas { width: 100%; height: 536px; display: block; background: #0b1222; border-radius: 8px; cursor: grab; }
+    #commodityCanvas { cursor: grab; }
     .kline-tip {
       position: absolute; top: 18px; left: 24px; pointer-events: none;
       background: rgba(2, 6, 23, 0.9); border: 1px solid #334155; border-radius: 8px;
@@ -189,6 +190,16 @@
           </div>
 
           <div id="formConfigBox" style="display:flex;flex-direction:column;gap:12px;">
+            <div style="border-top:1px solid var(--border);padding-top:10px;">
+              <div style="font-size:12px;font-weight:600;margin-bottom:6px;">K线周期 (全市场选股/回测/看盘同步)</div>
+              <div class="seg" id="universePeriodSeg">
+                <button type="button" data-period="day" class="active">日K</button>
+                <button type="button" data-period="week">周K</button>
+                <button type="button" data-period="month">月K</button>
+                <button type="button" data-period="quarter">季K</button>
+                <button type="button" data-period="year">年K</button>
+              </div>
+            </div>
             <div id="dynamicParamsBox"></div>
 
             <div style="border-top:1px solid var(--border);padding-top:12px;">
@@ -546,19 +557,29 @@
 
         <div style="display:flex;flex-direction:column;gap:14px;">
           <div class="card">
-            <div class="row-between" style="margin-bottom:8px;">
+            <div class="row-between" style="margin-bottom:8px;gap:8px;flex-wrap:wrap;">
               <div>
                 <b style="font-size:15px;color:#fff;" id="commChartTitle">请选择左侧品种或价差</b>
                 <div style="font-size:11px;color:var(--muted);margin-top:2px;" id="commChartDesc">支持现货/期货对照、历史20%/80%分位线与基差柱</div>
               </div>
-              <select id="commSeriesLimit" style="width:108px;">
-                <option value="125">近半年</option>
-                <option value="250" selected>近 1 年</option>
-                <option value="750">近 3 年</option>
-              </select>
+              <div class="row" style="gap:6px;flex-wrap:wrap;">
+                <div class="seg" id="commPeriodSeg" style="width:auto;">
+                  <button type="button" data-period="day" class="active" style="padding:4px 7px;font-size:11px;">日</button>
+                  <button type="button" data-period="week" style="padding:4px 7px;font-size:11px;">周</button>
+                  <button type="button" data-period="month" style="padding:4px 7px;font-size:11px;">月</button>
+                  <button type="button" data-period="quarter" style="padding:4px 7px;font-size:11px;">季</button>
+                  <button type="button" data-period="year" style="padding:4px 7px;font-size:11px;">年</button>
+                </div>
+                <select id="commRangeSelect" style="width:94px;">
+                  <option value="125">近半年</option>
+                  <option value="250" selected>近 1 年</option>
+                  <option value="750">近 3 年</option>
+                  <option value="all">全部历史</option>
+                </select>
+              </div>
             </div>
             <div style="position:relative;">
-              <canvas id="commodityCanvas" width="520" height="290" style="width:100%;height:290px;display:block;background:#0b1222;border-radius:8px;"></canvas>
+              <canvas id="commodityCanvas" width="520" height="316" style="width:100%;height:316px;display:block;background:#0b1222;border-radius:8px;"></canvas>
               <div class="kline-tip" id="commTip" style="top:10px;left:12px;"></div>
             </div>
           </div>
@@ -585,12 +606,20 @@
           <span class="badge" style="background:rgba(56,189,248,0.16);color:#38bdf8;" id="kmSignalCount">区间 0 次异动</span>
           <span style="font-size:12px;color:var(--muted);" id="kmDates"></span>
         </div>
-        <div class="row" style="flex-wrap:wrap;">
-          <select id="kmRangeSelect" style="width:142px;padding:5px 8px;">
+        <div class="row" style="flex-wrap:wrap;gap:6px;">
+          <div class="seg" id="kmPeriodSeg">
+            <button type="button" data-period="day" class="active">日K</button>
+            <button type="button" data-period="week">周K</button>
+            <button type="button" data-period="month">月K</button>
+            <button type="button" data-period="quarter">季K</button>
+            <button type="button" data-period="year">年K</button>
+          </div>
+          <select id="kmRangeSelect" style="width:122px;padding:5px 8px;">
             <option value="focus">聚焦信号附近</option>
-            <option value="125" selected>近半年 K 线</option>
-            <option value="250">近 1 年 K 线</option>
-            <option value="750">近 3 年 K 线</option>
+            <option value="125" selected>近半年视口</option>
+            <option value="250">近 1 年视口</option>
+            <option value="750">近 3 年视口</option>
+            <option value="all">全部历史</option>
             <option value="custom">自定义区间</option>
           </select>
           <div id="kmCustomRange" class="row hidden" style="gap:5px;">
@@ -599,15 +628,15 @@
             <button type="button" class="btn" id="kmApplyRangeBtn" style="padding:5px 8px;">刷新</button>
           </div>
           <div class="seg">
-            <button type="button" id="adjNoneBtn" class="active">不复权</button>
-            <button type="button" id="adjQfqBtn">前复权</button>
+            <button type="button" id="adjNoneBtn">不复权</button>
+            <button type="button" id="adjQfqBtn" class="active">前复权</button>
           </div>
           <button type="button" class="btn" id="kmCloseBtn">关闭</button>
         </div>
       </div>
       <div id="kmSignalStrip" style="padding:8px 18px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;max-height:76px;overflow-y:auto;background:var(--panel2);"></div>
       <div class="canvas-wrap">
-        <canvas id="klineCanvas" width="1020" height="500"></canvas>
+        <canvas id="klineCanvas" width="1020" height="536"></canvas>
         <div class="kline-tip" id="klineTip"></div>
       </div>
       <div id="kmCommodityPanel" class="hidden" style="padding:10px 18px 14px;border-top:1px solid var(--border);background:var(--panel2);">
@@ -624,6 +653,8 @@
       sh_main: "沪市主板", sz_main: "深市主板", chinext: "创业板", star: "科创板", bse: "北交所", other: "其他"
     };
     const ALL_BOARDS = ["sh_main", "sz_main", "chinext", "star", "bse"];
+    const PERIOD_LABELS = { day: "日K", week: "周K", month: "月K", quarter: "季K", year: "年K" };
+    const PERIOD_UNIT = { day: "日", week: "周", month: "月", quarter: "季", year: "年" };
 
     const state = {
       strategies: [],
@@ -631,7 +662,7 @@
       presetName: "volume_surge",
       strategyId: "volume_surge",
       params: {},
-      universe: { exclude_suspended: true, exclude_st: false, min_listed_days: 0, boards: [...ALL_BOARDS] },
+      universe: { exclude_suspended: true, exclude_st: false, min_listed_days: 0, boards: [...ALL_BOARDS], period: "day" },
       tradeDates: [],
       targetDate: "",
       screenScope: "single",
@@ -639,13 +670,20 @@
       sortField: "volume_ratio",
       sortDesc: true,
       activeSignal: null,
-      klineAdjust: "none",
+      klineAdjust: "qfq",
+      klinePeriod: "day",
       klineRangeMode: "125",
       klineData: null,
+      klineViewStart: 0,
+      klineViewEnd: 0,
       syncPoll: null,
       commCategory: "全部",
       commSelectedSymbol: "",
+      commPeriod: "day",
+      commRangeMode: "250",
       commSeriesData: null,
+      commViewStart: 0,
+      commViewEnd: 0,
       commSyncPoll: null,
     };
 
@@ -828,9 +866,19 @@
       $("chkSuspended").checked = state.universe.exclude_suspended;
       $("chkSt").checked = state.universe.exclude_st;
       $("minListedDays").value = state.universe.min_listed_days;
+      if (!state.universe.period) state.universe.period = "day";
+      document.querySelectorAll("#universePeriodSeg button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.period === state.universe.period);
+      });
       renderBoardChips();
     }
 
+    document.querySelectorAll("#universePeriodSeg button").forEach((b) => {
+      b.onclick = () => {
+        state.universe.period = b.dataset.period || "day";
+        syncUniverseInputs();
+      };
+    });
     $("chkSuspended").onchange = (e) => { state.universe.exclude_suspended = e.target.checked; };
     $("chkSt").onchange = (e) => { state.universe.exclude_st = e.target.checked; };
     $("minListedDays").oninput = (e) => { state.universe.min_listed_days = Number(e.target.value) || 0; };
@@ -958,6 +1006,7 @@
             strategy_id: state.strategyId,
             params: state.params,
             universe: state.universe,
+            period: state.universe.period || "day",
             target_date: isRange ? null : (state.targetDate || null),
             start_date: isRange ? ($("screenStartDate").value || null) : null,
             end_date: isRange ? ($("screenEndDate").value || null) : null,
@@ -965,9 +1014,10 @@
           }),
         });
         state.screenResult = res;
-        $("resDate").textContent = (res.start_date && res.end_date && res.start_date !== res.end_date)
+        const pLbl = PERIOD_LABELS[res.period || "day"] || "日K";
+        $("resDate").textContent = ((res.start_date && res.end_date && res.start_date !== res.end_date)
           ? `${res.start_date} ~ ${res.end_date}`
-          : (res.target_date || "-");
+          : (res.target_date || "-")) + ` [${pLbl}]`;
         $("resCandidates").textContent = res.total_candidates;
         $("resHitCount").textContent = res.hit_count;
         $("resElapsed").textContent = `耗时 ${res.elapsed_ms} ms`;
@@ -1072,7 +1122,9 @@
     // EVALUATOR
     async function runEvaluate() {
       const meta = state.strategies.find((s) => s.strategy_id === state.strategyId);
-      $("evalTitle").textContent = `历史信号统计评估 — ${meta ? meta.display_name : state.strategyId}`;
+      const pLbl = PERIOD_LABELS[state.universe.period || "day"] || "日K";
+      const pUnit = PERIOD_UNIT[state.universe.period || "day"] || "日";
+      $("evalTitle").textContent = `历史信号统计评估 — ${meta ? meta.display_name : state.strategyId} (${pLbl})`;
       try {
         const res = await apiFetch("/api/evaluate", {
           method: "POST",
@@ -1080,15 +1132,16 @@
             strategy_id: state.strategyId,
             params: state.params,
             universe: state.universe,
+            period: state.universe.period || "day",
             start_date: $("evalStart").value || null,
             end_date: $("evalEnd").value || null,
             symbols: getScopedSymbols(),
           }),
         });
-        $("evalSummaryTitle").textContent = `月度信号触发分布（总信号 ${res.total_signals} 次 · ${res.elapsed_ms} ms）`;
+        $("evalSummaryTitle").textContent = `月度信号触发分布（${PERIOD_LABELS[res.period || "day"] || pLbl} · 总信号 ${res.total_signals} 次 · ${res.elapsed_ms} ms）`;
         $("horizonCards").innerHTML = res.horizon_stats.map((h) => `
           <div class="card">
-            <div class="row-between"><b>持有 ${h.horizon}</b><span style="font-size:11px;color:var(--muted);">样本 ${h.sample_count}</span></div>
+            <div class="row-between"><b>持有 ${h.horizon} (${pUnit})</b><span style="font-size:11px;color:var(--muted);">样本 ${h.sample_count}</span></div>
             <div class="row-between" style="margin-top:10px;">
               <div><div class="label">胜率</div><div style="font-size:20px;font-weight:700;color:#38bdf8;">${h.win_rate.toFixed(1)}%</div></div>
               <div style="text-align:right;"><div class="label">平均收益</div><div class="${h.avg_return >= 0 ? "up" : "down"}" style="font-size:20px;">${h.avg_return > 0 ? "+" : ""}${h.avg_return.toFixed(2)}%</div></div>
@@ -1361,6 +1414,16 @@
             volumeRatio: s.volume_ratio,
             matchedRule: s.matched_rule,
           };
+          const allBars = (state.klineData && state.klineData.bars) || [];
+          const hitIdx = allBars.findIndex((b) => b.trade_date === s.trade_date);
+          if (hitIdx >= 0 && (hitIdx < state.klineViewStart + 2 || hitIdx >= state.klineViewEnd - 2)) {
+            const span = Math.max(20, state.klineViewEnd - state.klineViewStart);
+            let ns = Math.max(0, hitIdx - Math.floor(span * 0.65));
+            let ne = Math.min(allBars.length, ns + span);
+            if (ne - ns < span) ns = Math.max(0, ne - span);
+            state.klineViewStart = ns;
+            state.klineViewEnd = ne;
+          }
           updateKlineHeader();
           renderSignalStrip();
           drawKlineCanvas(null);
@@ -1369,11 +1432,63 @@
       });
     }
 
+    // SHARED VIEWPORT HELPERS (Zoom, Pan & Minimap)
+    function computeViewportByPreset(bars, mode, focusDate = "") {
+      const n = bars.length;
+      if (!n) return [0, 0];
+      if (mode === "all" || mode === "custom") return [0, n];
+      if (mode === "focus" && focusDate) {
+        let idx = bars.findIndex((b) => b.trade_date >= focusDate);
+        if (idx < 0) idx = n - 1;
+        const span = Math.min(n, 90);
+        let s = Math.max(0, idx - Math.floor(span * 0.65));
+        let e = Math.min(n, s + span);
+        if (e - s < span) s = Math.max(0, e - span);
+        return [s, e];
+      }
+      const calDays = mode === "125" ? 185 : (mode === "250" ? 366 : (mode === "750" ? 1096 : 185));
+      const lastDt = new Date(bars[n - 1].trade_date);
+      lastDt.setDate(lastDt.getDate() - calDays);
+      const cutStr = lastDt.toISOString().slice(0, 10);
+      let s = bars.findIndex((b) => b.trade_date >= cutStr);
+      if (s < 0) s = 0;
+      if (n - s < Math.min(n, 16)) s = Math.max(0, n - Math.min(n, 16));
+      return [s, n];
+    }
+
+    function zoomViewportAtRatio(totalLen, start, end, wheelDeltaY, anchorRatio, minBars = 12) {
+      if (totalLen <= minBars) return [0, totalLen];
+      const curSpan = Math.max(minBars, end - start);
+      const scale = wheelDeltaY < 0 ? 0.82 : 1.22;
+      const nextSpan = Math.max(Math.min(totalLen, minBars), Math.min(totalLen, Math.round(curSpan * scale)));
+      if (nextSpan === curSpan) return [start, end];
+      const anchorIdx = start + anchorRatio * curSpan;
+      let ns = Math.round(anchorIdx - anchorRatio * nextSpan);
+      ns = Math.max(0, Math.min(totalLen - nextSpan, ns));
+      return [ns, ns + nextSpan];
+    }
+
+    function panViewportByBars(totalLen, start, end, deltaBars) {
+      const span = end - start;
+      let ns = Math.max(0, Math.min(totalLen - span, start + deltaBars));
+      return [ns, ns + span];
+    }
+
+    function syncKmPeriodUi() {
+      document.querySelectorAll("#kmPeriodSeg button").forEach((b) => {
+        b.classList.toggle("active", b.dataset.period === state.klinePeriod);
+      });
+    }
+
     async function openKlineModal(sig) {
       state.activeSignal = sig;
+      state.klinePeriod = state.universe.period || "day";
       state.klineRangeMode = sig.centerDate ? "focus" : "125";
       $("kmRangeSelect").value = state.klineRangeMode;
       $("kmCustomRange").classList.add("hidden");
+      syncKmPeriodUi();
+      $("adjQfqBtn").classList.toggle("active", state.klineAdjust === "qfq");
+      $("adjNoneBtn").classList.toggle("active", state.klineAdjust === "none");
       $("klineModal").classList.add("open");
       updateKlineHeader();
       await loadAndDrawKline();
@@ -1388,8 +1503,8 @@
         params: state.params,
         universe: state.universe,
         adjust: state.klineAdjust,
-        limit: mode === "focus" ? 120 : (mode === "custom" ? 1500 : Number(mode) || 125),
-        center_date: mode === "focus" ? (sig.centerDate || sig.triggerDate || null) : null,
+        period: state.klinePeriod,
+        limit: 2500,
         start_date: mode === "custom" ? ($("kmStartDate").value || null) : null,
         end_date: mode === "custom" ? ($("kmEndDate").value || null) : null,
       };
@@ -1415,6 +1530,10 @@
       }
       if (data.start_date && !$("kmStartDate").value) $("kmStartDate").value = data.start_date;
       if (data.end_date && !$("kmEndDate").value) $("kmEndDate").value = data.end_date;
+      const focusDt = sig.centerDate || state.activeSignal?.triggerDate || "";
+      const [vs, ve] = computeViewportByPreset(data.bars || [], mode, focusDt);
+      state.klineViewStart = vs;
+      state.klineViewEnd = ve;
       updateKlineHeader();
       renderSignalStrip();
       drawKlineCanvas(null);
@@ -1475,28 +1594,35 @@
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const W = Math.max(600, rect.width || 1000);
-      const H = 500;
+      const H = 536;
       canvas.width = W * dpr;
       canvas.height = H * dpr;
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, W, H);
 
-      const bars = (state.klineData && state.klineData.bars) || [];
-      if (!bars.length) {
+      const allBars = (state.klineData && state.klineData.bars) || [];
+      if (!allBars.length) {
         ctx.fillStyle = "#94a3b8";
         ctx.font = "14px sans-serif";
         ctx.textAlign = "center";
         ctx.fillText("本地暂无该标的日线行情，请先前往「数据中心」同步真实行情或加载演示数据", W / 2, H / 2);
         return;
       }
+
+      const vs = Math.max(0, Math.min(allBars.length - 1, state.klineViewStart || 0));
+      const ve = Math.max(vs + 1, Math.min(allBars.length, state.klineViewEnd || allBars.length));
+      state.klineViewStart = vs;
+      state.klineViewEnd = ve;
+      const bars = allBars.slice(vs, ve);
+
       const allSignals = (state.klineData && state.klineData.signals) || [];
       const signalByDate = new Map(allSignals.map((s) => [s.trade_date, s]));
       const anchorDatesSet = new Set(allSignals.map((s) => s.anchor_date));
 
-      const padL = 56, padR = 16, padT = 32, priceH = 290, gapY = 30, volH = 110;
+      const padL = 56, padR = 16, padT = 32, priceH = 282, gapY = 28, volH = 104, miniTop = 482, miniH = 26;
       const chartW = W - padL - padR;
       const step = chartW / bars.length;
-      const bodyW = Math.max(1.5, Math.min(12, step * 0.65));
+      const bodyW = Math.max(1.5, Math.min(14, step * 0.65));
 
       let minP = Infinity, maxP = -Infinity, maxV = 1;
       bars.forEach((b) => {
@@ -1548,7 +1674,7 @@
 
         if (i % Math.max(1, Math.floor(bars.length / 6)) === 0 || i === bars.length - 1) {
           ctx.fillStyle = "#64748b";
-          ctx.fillText(b.trade_date.slice(2), Math.min(W - 65, cx - 20), volTop + volH + 18);
+          ctx.fillText(b.trade_date.slice(2), Math.min(W - 65, cx - 20), volTop + volH + 16);
         }
       });
 
@@ -1575,7 +1701,7 @@
         const cx = padL + idx * step + step / 2;
         const s = signalByDate.get(b.trade_date);
         const isAnchor = anchorDatesSet.has(b.trade_date);
-        if (isAnchor && b.trade_date !== sig.anchorDate) {
+        if (isAnchor && b.trade_date !== sig.anchorDate && sig.volumeRatio > 0) {
           ctx.fillStyle = "#f59e0b";
           ctx.beginPath(); ctx.arc(cx, Math.max(14, yPrice(b.high) - 8), 3, 0, Math.PI * 2); ctx.fill();
         }
@@ -1585,7 +1711,7 @@
           ctx.beginPath(); ctx.arc(cx, py, 4, 0, Math.PI * 2); ctx.fill();
           if (step >= 10) {
             ctx.font = "bold 9px sans-serif";
-            ctx.fillText(`${s.volume_ratio.toFixed(1)}x`, cx - 10, Math.max(11, py - 6));
+            ctx.fillText(s.volume_ratio > 0 ? `${s.volume_ratio.toFixed(1)}x` : "共振", cx - 10, Math.max(11, py - 6));
           }
           const vy = Math.max(volTop + 8, yVol(b.volume) - 6);
           ctx.beginPath(); ctx.arc(cx, vy, 3.5, 0, Math.PI * 2); ctx.fill();
@@ -1621,12 +1747,45 @@
         drawPin(sig.triggerDate, lbl, "#ef4444", "#ffffff");
       }
 
-      // Legend
+      // Legend + Period/Viewport indicator
       ctx.font = "11px sans-serif";
       [["MA5", "#facc15"], ["MA10", "#38bdf8"], ["MA20", "#c084fc"]].forEach(([lbl, col], i) => {
         ctx.fillStyle = col;
         ctx.fillText(lbl, padL + i * 52, 16);
       });
+      const pTitle = PERIOD_LABELS[state.klinePeriod || "day"] || "日K";
+      ctx.fillStyle = "#94a3b8";
+      ctx.textAlign = "right";
+      ctx.fillText(
+        `${pTitle} · 显示 ${bars.length}/${allBars.length} 根 (${bars[0].trade_date} ~ ${bars[bars.length - 1].trade_date}) · 滚轮缩放/拖拽平移`,
+        W - padR,
+        16
+      );
+      ctx.textAlign = "left";
+
+      // Bottom Minimap Slider
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(padL, miniTop, chartW, miniH);
+      ctx.strokeStyle = "#1e293b";
+      ctx.strokeRect(padL, miniTop, chartW, miniH);
+      let mMin = Infinity, mMax = -Infinity;
+      allBars.forEach((b) => { mMin = Math.min(mMin, b.close); mMax = Math.max(mMax, b.close); });
+      const mSpan = Math.max(1e-6, mMax - mMin);
+      ctx.strokeStyle = "rgba(148,163,184,0.5)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      allBars.forEach((b, i) => {
+        const mx = padL + (allBars.length === 1 ? chartW / 2 : (i / (allBars.length - 1)) * chartW);
+        const my = miniTop + miniH - 3 - ((b.close - mMin) / mSpan) * (miniH - 6);
+        if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
+      });
+      ctx.stroke();
+      const winX1 = padL + (vs / allBars.length) * chartW;
+      const winX2 = padL + (ve / allBars.length) * chartW;
+      ctx.fillStyle = "rgba(56,189,248,0.18)";
+      ctx.fillRect(winX1, miniTop, Math.max(4, winX2 - winX1), miniH);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeRect(winX1, miniTop, Math.max(4, winX2 - winX1), miniH);
 
       // Crosshair + signal tooltip
       if (hoverIdx !== null && bars[hoverIdx]) {
@@ -1644,7 +1803,7 @@
           ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #334155;color:#fcd34d;">★ 触发: ${hitS.matched_rule} (T=${hitS.anchor_date})<br/>T+1: ${hitS.fwd_ret_1 ?? "-"}% · T+3: ${hitS.fwd_ret_3 ?? "-"}% · T+5: ${hitS.fwd_ret_5 ?? "-"}% · T+10: ${hitS.fwd_ret_10 ?? "-"}%</div>`
           : (anchorDatesSet.has(b.trade_date) ? `<div style="margin-top:3px;color:#f59e0b;">● 某次异动基准日 T</div>` : "");
         tip.innerHTML = `
-          <div><b>${b.trade_date}</b></div>
+          <div><b>${b.trade_date}</b> (${pTitle})</div>
           <div>开 ${b.open.toFixed(2)} 高 ${b.high.toFixed(2)} 低 ${b.low.toFixed(2)} 收 ${b.close.toFixed(2)}</div>
           <div>涨幅 <span class="${cls}">${b.pct_chg > 0 ? "+" : ""}${b.pct_chg.toFixed(2)}%</span> · 量 ${(b.volume / 10000).toFixed(2)}万手 · 额 ${(b.amount / 1e8).toFixed(2)}亿</div>
           ${sigNote}
@@ -1654,22 +1813,104 @@
       }
     }
 
+    let klineDragState = null;
+    $("klineCanvas").addEventListener("wheel", (e) => {
+      const allBars = (state.klineData && state.klineData.bars) || [];
+      if (!allBars.length) return;
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const padL = 56, padR = 16;
+      const chartW = Math.max(1, rect.width - padL - padR);
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - padL) / chartW));
+      const [ns, ne] = zoomViewportAtRatio(allBars.length, state.klineViewStart, state.klineViewEnd, e.deltaY, ratio, 12);
+      state.klineViewStart = ns;
+      state.klineViewEnd = ne;
+      drawKlineCanvas(null);
+    }, { passive: false });
+
+    $("klineCanvas").onmousedown = (e) => {
+      const allBars = (state.klineData && state.klineData.bars) || [];
+      if (!allBars.length) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const y = e.clientY - rect.top;
+      const padL = 56, padR = 16;
+      const chartW = Math.max(1, rect.width - padL - padR);
+      if (y >= 476) {
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - padL) / chartW));
+        const span = Math.max(12, state.klineViewEnd - state.klineViewStart);
+        let ns = Math.round(ratio * allBars.length - span / 2);
+        ns = Math.max(0, Math.min(allBars.length - span, ns));
+        state.klineViewStart = ns;
+        state.klineViewEnd = ns + span;
+        drawKlineCanvas(null);
+        klineDragState = { mode: "mini", startX: e.clientX, origStart: ns, origEnd: ns + span, chartW };
+      } else {
+        klineDragState = { mode: "pan", startX: e.clientX, origStart: state.klineViewStart, origEnd: state.klineViewEnd, chartW };
+      }
+      e.currentTarget.style.cursor = "grabbing";
+    };
+
     $("klineCanvas").onmousemove = (e) => {
-      const bars = (state.klineData && state.klineData.bars) || [];
-      if (!bars.length) return;
+      const allBars = (state.klineData && state.klineData.bars) || [];
+      if (!allBars.length) return;
+      if (klineDragState) {
+        const dx = e.clientX - klineDragState.startX;
+        const visSpan = Math.max(1, klineDragState.origEnd - klineDragState.origStart);
+        if (klineDragState.mode === "mini") {
+          const shift = Math.round((dx / klineDragState.chartW) * allBars.length);
+          const [ns, ne] = panViewportByBars(allBars.length, klineDragState.origStart, klineDragState.origEnd, shift);
+          state.klineViewStart = ns; state.klineViewEnd = ne;
+        } else {
+          const shift = -Math.round((dx / klineDragState.chartW) * visSpan);
+          const [ns, ne] = panViewportByBars(allBars.length, klineDragState.origStart, klineDragState.origEnd, shift);
+          state.klineViewStart = ns; state.klineViewEnd = ne;
+        }
+        drawKlineCanvas(null);
+        return;
+      }
       const rect = e.target.getBoundingClientRect();
       const x = e.clientX - rect.left;
       const padL = 56, padR = 16;
-      const step = (rect.width - padL - padR) / bars.length;
+      const visCount = Math.max(1, state.klineViewEnd - state.klineViewStart);
+      const step = (rect.width - padL - padR) / visCount;
       const idx = Math.floor((x - padL) / step);
-      if (idx >= 0 && idx < bars.length) drawKlineCanvas(idx);
+      if (idx >= 0 && idx < visCount) drawKlineCanvas(idx);
       else drawKlineCanvas(null);
     };
-    $("klineCanvas").onmouseleave = () => drawKlineCanvas(null);
+    window.addEventListener("mouseup", () => {
+      if (klineDragState) {
+        klineDragState = null;
+        $("klineCanvas").style.cursor = "grab";
+      }
+      if (commDragState) {
+        commDragState = null;
+        $("commodityCanvas").style.cursor = "grab";
+      }
+    });
+    $("klineCanvas").onmouseleave = () => { if (!klineDragState) drawKlineCanvas(null); };
+
+    document.querySelectorAll("#kmPeriodSeg button").forEach((b) => {
+      b.onclick = async () => {
+        state.klinePeriod = b.dataset.period || "day";
+        syncKmPeriodUi();
+        await loadAndDrawKline();
+      };
+    });
     $("kmRangeSelect").onchange = async () => {
+      const prevMode = state.klineRangeMode;
       state.klineRangeMode = $("kmRangeSelect").value;
       $("kmCustomRange").classList.toggle("hidden", state.klineRangeMode !== "custom");
-      if (state.klineRangeMode !== "custom") await loadAndDrawKline();
+      if (state.klineRangeMode === "custom") return;
+      if (prevMode === "custom") {
+        await loadAndDrawKline();
+        return;
+      }
+      const allBars = (state.klineData && state.klineData.bars) || [];
+      const focusDt = state.activeSignal?.centerDate || state.activeSignal?.triggerDate || "";
+      const [vs, ve] = computeViewportByPreset(allBars, state.klineRangeMode, focusDt);
+      state.klineViewStart = vs;
+      state.klineViewEnd = ve;
+      drawKlineCanvas(null);
     };
     $("kmApplyRangeBtn").onclick = () => loadAndDrawKline();
 
@@ -1764,10 +2005,13 @@
 
     async function selectCommodity(symbol) {
       state.commSelectedSymbol = symbol;
-      const limit = Number($("commSeriesLimit").value) || 250;
+      const period = state.commPeriod || "day";
       try {
-        const data = await apiFetch(`/api/commodities/${encodeURIComponent(symbol)}/series?limit=${limit}`);
+        const data = await apiFetch(`/api/commodities/${encodeURIComponent(symbol)}/series?limit=2500&period=${encodeURIComponent(period)}`);
         state.commSeriesData = data;
+        const [vs, ve] = computeViewportByPreset(data.bars || [], state.commRangeMode || "250");
+        state.commViewStart = vs;
+        state.commViewEnd = ve;
         const c = data.commodity || {};
         $("commChartTitle").textContent = `${c.name || symbol} (${c.symbol || symbol})`;
         $("commChartDesc").textContent = c.description || `单位: ${c.unit || "元/吨"} · P20=${data.percentiles?.p20 ?? "-"} / P80=${data.percentiles?.p80 ?? "-"}`;
@@ -1809,15 +2053,15 @@
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const W = Math.max(360, rect.width || 520);
-      const H = 290;
+      const H = 316;
       canvas.width = W * dpr;
       canvas.height = H * dpr;
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, W, H);
 
       const data = state.commSeriesData;
-      const bars = (data && data.bars) || [];
-      if (!bars.length) {
+      const allBars = (data && data.bars) || [];
+      if (!allBars.length) {
         ctx.fillStyle = "#94a3b8";
         ctx.font = "13px sans-serif";
         ctx.textAlign = "center";
@@ -1825,8 +2069,14 @@
         return;
       }
 
+      const vs = Math.max(0, Math.min(allBars.length - 1, state.commViewStart || 0));
+      const ve = Math.max(vs + 1, Math.min(allBars.length, state.commViewEnd || allBars.length));
+      state.commViewStart = vs;
+      state.commViewEnd = ve;
+      const bars = allBars.slice(vs, ve);
+
       const hasBasis = bars.some((b) => b.basis !== null && b.basis !== undefined);
-      const padL = 54, padR = 14, padT = 22, chartH = hasBasis ? 175 : 230, basisTop = 212, basisH = 54;
+      const padL = 54, padR = 14, padT = 22, chartH = hasBasis ? 172 : 228, basisTop = 210, basisH = 50, miniTop = 282, miniH = 22;
       const plotW = W - padL - padR;
 
       const vals = [];
@@ -1914,20 +2164,52 @@
         });
       }
 
-      // Legend
+      // Legend & period viewport info
       ctx.textAlign = "left";
       ctx.font = "10px sans-serif";
       ctx.fillStyle = "#38bdf8"; ctx.fillText("现货/价差", padL, 14);
       if (bars.some((b) => b.ref_futures_price !== null)) {
-        ctx.fillStyle = "#f59e0b"; ctx.fillText("主力期货(虚线)", padL + 62, 14);
+        ctx.fillStyle = "#f59e0b"; ctx.fillText("主力期货", padL + 54, 14);
       }
+      ctx.textAlign = "right";
+      ctx.fillStyle = "#94a3b8";
+      ctx.fillText(
+        `${PERIOD_LABELS[state.commPeriod || "day"] || "日K"} · ${bars[0].trade_date} ~ ${bars[bars.length - 1].trade_date}`,
+        W - padR,
+        14
+      );
+      ctx.textAlign = "left";
+
+      // Bottom Minimap Slider
+      ctx.fillStyle = "#020617";
+      ctx.fillRect(padL, miniTop, plotW, miniH);
+      ctx.strokeStyle = "#1e293b";
+      ctx.strokeRect(padL, miniTop, plotW, miniH);
+      let mMin = Infinity, mMax = -Infinity;
+      allBars.forEach((b) => { mMin = Math.min(mMin, b.price); mMax = Math.max(mMax, b.price); });
+      const mSpan = Math.max(1e-6, mMax - mMin);
+      ctx.strokeStyle = "rgba(148,163,184,0.5)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      allBars.forEach((b, i) => {
+        const mx = padL + (allBars.length === 1 ? plotW / 2 : (i / (allBars.length - 1)) * plotW);
+        const my = miniTop + miniH - 3 - ((b.price - mMin) / mSpan) * (miniH - 6);
+        if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
+      });
+      ctx.stroke();
+      const winX1 = padL + (vs / allBars.length) * plotW;
+      const winX2 = padL + (ve / allBars.length) * plotW;
+      ctx.fillStyle = "rgba(56,189,248,0.18)";
+      ctx.fillRect(winX1, miniTop, Math.max(4, winX2 - winX1), miniH);
+      ctx.strokeStyle = "#38bdf8";
+      ctx.strokeRect(winX1, miniTop, Math.max(4, winX2 - winX1), miniH);
 
       if (hoverIdx !== null && bars[hoverIdx]) {
         const b = bars[hoverIdx];
         const hx = xOf(hoverIdx);
         ctx.strokeStyle = "rgba(148,163,184,0.45)";
         ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, H - 14); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(hx, padT); ctx.lineTo(hx, miniTop - 6); ctx.stroke();
         ctx.setLineDash([]);
         const tip = $("commTip");
         tip.style.display = "block";
@@ -1941,19 +2223,88 @@
       }
     }
 
+    let commDragState = null;
+    $("commodityCanvas").addEventListener("wheel", (e) => {
+      const allBars = (state.commSeriesData && state.commSeriesData.bars) || [];
+      if (!allBars.length) return;
+      e.preventDefault();
+      const rect = e.currentTarget.getBoundingClientRect();
+      const padL = 54, padR = 14;
+      const plotW = Math.max(1, rect.width - padL - padR);
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - padL) / plotW));
+      const [ns, ne] = zoomViewportAtRatio(allBars.length, state.commViewStart, state.commViewEnd, e.deltaY, ratio, 10);
+      state.commViewStart = ns;
+      state.commViewEnd = ne;
+      drawCommodityCanvas(null);
+    }, { passive: false });
+
+    $("commodityCanvas").onmousedown = (e) => {
+      const allBars = (state.commSeriesData && state.commSeriesData.bars) || [];
+      if (!allBars.length) return;
+      const rect = e.currentTarget.getBoundingClientRect();
+      const y = e.clientY - rect.top;
+      const padL = 54, padR = 14;
+      const plotW = Math.max(1, rect.width - padL - padR);
+      if (y >= 276) {
+        const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - padL) / plotW));
+        const span = Math.max(10, state.commViewEnd - state.commViewStart);
+        let ns = Math.round(ratio * allBars.length - span / 2);
+        ns = Math.max(0, Math.min(allBars.length - span, ns));
+        state.commViewStart = ns;
+        state.commViewEnd = ns + span;
+        drawCommodityCanvas(null);
+        commDragState = { mode: "mini", startX: e.clientX, origStart: ns, origEnd: ns + span, plotW };
+      } else {
+        commDragState = { mode: "pan", startX: e.clientX, origStart: state.commViewStart, origEnd: state.commViewEnd, plotW };
+      }
+      e.currentTarget.style.cursor = "grabbing";
+    };
+
     $("commodityCanvas").onmousemove = (e) => {
-      const bars = (state.commSeriesData && state.commSeriesData.bars) || [];
-      if (!bars.length) return;
+      const allBars = (state.commSeriesData && state.commSeriesData.bars) || [];
+      if (!allBars.length) return;
+      if (commDragState) {
+        const dx = e.clientX - commDragState.startX;
+        const visSpan = Math.max(1, commDragState.origEnd - commDragState.origStart);
+        if (commDragState.mode === "mini") {
+          const shift = Math.round((dx / commDragState.plotW) * allBars.length);
+          const [ns, ne] = panViewportByBars(allBars.length, commDragState.origStart, commDragState.origEnd, shift);
+          state.commViewStart = ns; state.commViewEnd = ne;
+        } else {
+          const shift = -Math.round((dx / commDragState.plotW) * visSpan);
+          const [ns, ne] = panViewportByBars(allBars.length, commDragState.origStart, commDragState.origEnd, shift);
+          state.commViewStart = ns; state.commViewEnd = ne;
+        }
+        drawCommodityCanvas(null);
+        return;
+      }
       const rect = e.target.getBoundingClientRect();
       const padL = 54, padR = 14;
+      const visCount = Math.max(1, state.commViewEnd - state.commViewStart);
       const ratio = (e.clientX - rect.left - padL) / Math.max(1, rect.width - padL - padR);
-      const idx = Math.max(0, Math.min(bars.length - 1, Math.round(ratio * (bars.length - 1))));
+      const idx = Math.max(0, Math.min(visCount - 1, Math.round(ratio * (visCount - 1))));
       drawCommodityCanvas(idx);
     };
-    $("commodityCanvas").onmouseleave = () => drawCommodityCanvas(null);
+    $("commodityCanvas").onmouseleave = () => { if (!commDragState) drawCommodityCanvas(null); };
     $("commSignalFilter").onchange = () => refreshCommoditiesHub();
     $("commSearchInput").oninput = () => refreshCommoditiesHub();
-    $("commSeriesLimit").onchange = () => { if (state.commSelectedSymbol) selectCommodity(state.commSelectedSymbol); };
+    document.querySelectorAll("#commPeriodSeg button").forEach((b) => {
+      b.onclick = () => {
+        state.commPeriod = b.dataset.period || "day";
+        document.querySelectorAll("#commPeriodSeg button").forEach((btn) => {
+          btn.classList.toggle("active", btn.dataset.period === state.commPeriod);
+        });
+        if (state.commSelectedSymbol) selectCommodity(state.commSelectedSymbol);
+      };
+    });
+    $("commRangeSelect").onchange = () => {
+      state.commRangeMode = $("commRangeSelect").value;
+      const allBars = (state.commSeriesData && state.commSeriesData.bars) || [];
+      const [vs, ve] = computeViewportByPreset(allBars, state.commRangeMode);
+      state.commViewStart = vs;
+      state.commViewEnd = ve;
+      drawCommodityCanvas(null);
+    };
 
     function startCommSyncPoll() {
       if (state.commSyncPoll) clearInterval(state.commSyncPoll);

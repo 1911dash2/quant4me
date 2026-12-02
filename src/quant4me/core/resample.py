@@ -1,0 +1,224 @@
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any, Literal
+
+import polars as pl
+
+from quant4me.core.models import KlinePeriod
+
+_PERIOD_EVERY: dict[str, str] = {
+    "week": "1w",
+    "month": "1mo",
+    "quarter": "1q",
+    "year": "1y",
+}
+
+
+def period_bucket_start(d: dt.date, period: KlinePeriod) -> dt.date:
+    """Return the calendar start date of the bucket containing `d`."""
+    if period == "week":
+        return d - dt.timedelta(days=d.weekday())
+    if period == "month":
+        return d.replace(day=1)
+    if period == "quarter":
+        q_month = ((d.month - 1) // 3) * 3 + 1
+        return dt.date(d.year, q_month, 1)
+    if period == "year":
+        return dt.date(d.year, 1, 1)
+    return d
+
+
+def _apply_qfq(df: pl.DataFrame, include_pre_close: bool = True) -> pl.DataFrame:
+    """Adjust OHLC (and optionally pre_close) to forward-adjusted prices within each symbol."""
+    latest_adj = pl.col("adj_factor").fill_null(1.0).last().over("symbol")
+    cur_adj = pl.col("adj_factor").fill_null(1.0)
+    factor_expr = pl.when(latest_adj > 0).then(cur_adj / latest_adj).otherwise(1.0)
+    exprs = [
+        (pl.col("open") * factor_expr).round(2).alias("open"),
+        (pl.col("high") * factor_expr).round(2).alias("high"),
+        (pl.col("low") * factor_expr).round(2).alias("low"),
+        (pl.col("close") * factor_expr).round(2).alias("close"),
+    ]
+    if include_pre_close and "pre_close" in df.columns:
+        exprs.append((pl.col("pre_close") * factor_expr).round(2).alias("pre_close"))
+    return df.with_columns(exprs)
+
+
+def resample_stock_bars_df(
+    bars_df: pl.DataFrame,
+    period: KlinePeriod = "day",
+    adjust: Literal["none", "qfq"] | None = None,
+) -> pl.DataFrame:
+    """Resample daily A-share bars to week/month/quarter/year OHLCV.
+
+    - For daily (`period == "day"`), applies QFQ only when `adjust == "qfq"`.
+    - For multi-day periods, defaults to QFQ before resampling (unless `adjust == "none"` is passed)
+      so ex-dividend splits do not create false price gaps.
+    - Suspended / zero-volume days are excluded before aggregating; volume/amount/turnover are summed.
+    - The resulting bar `trade_date` is the last active trading date inside each period bucket,
+      naturally preserving the in-progress current week/month/quarter/year bar.
+    """
+    if bars_df.is_empty():
+        return bars_df
+
+    df = bars_df.sort(["symbol", "trade_date"])
+    eff_adjust = adjust if adjust is not None else ("none" if period == "day" else "qfq")
+
+    if period == "day":
+        return _apply_qfq(df, include_pre_close=False) if eff_adjust == "qfq" else df
+
+    if period not in _PERIOD_EVERY:
+        raise ValueError(f"Unsupported kline period: {period}")
+
+    active = df.filter((~pl.col("is_suspended")) & (pl.col("volume") > 0))
+    if active.is_empty():
+        return bars_df.head(0)
+
+    if eff_adjust == "qfq":
+        active = _apply_qfq(active, include_pre_close=True)
+
+    every = _PERIOD_EVERY[period]
+    dyn_kwargs: dict[str, Any] = {"start_by": "monday"} if period == "week" else {}
+
+    agg_df = (
+        active.group_by_dynamic(
+            "trade_date",
+            every=every,
+            group_by="symbol",
+            closed="left",
+            label="left",
+            **dyn_kwargs,
+        )
+        .agg(
+            [
+                pl.col("trade_date").last().alias("_last_td"),
+                pl.col("open").first().round(2).alias("open"),
+                pl.col("high").max().round(2).alias("high"),
+                pl.col("low").min().round(2).alias("low"),
+                pl.col("close").last().round(2).alias("close"),
+                pl.col("pre_close").first().round(2).alias("_first_pre_close"),
+                pl.col("volume").sum().round(2).alias("volume"),
+                pl.col("amount").sum().round(2).alias("amount"),
+                pl.col("turnover").sum().round(2).alias("turnover"),
+                pl.col("adj_factor").last().alias("adj_factor"),
+            ]
+        )
+        .drop("trade_date")
+        .rename({"_last_td": "trade_date"})
+        .sort(["symbol", "trade_date"])
+    )
+
+    agg_df = agg_df.with_columns(
+        pl.coalesce([pl.col("close").shift(1).over("symbol"), pl.col("_first_pre_close")]).alias(
+            "pre_close"
+        )
+    ).with_columns(
+        [
+            pl.when(pl.col("pre_close") > 0)
+            .then(((pl.col("close") / pl.col("pre_close") - 1.0) * 100.0).round(2))
+            .otherwise(0.0)
+            .alias("pct_chg"),
+            pl.lit(False).cast(pl.Boolean).alias("is_suspended"),
+        ]
+    )
+
+    return agg_df.select(
+        [
+            "symbol",
+            "trade_date",
+            "open",
+            "high",
+            "low",
+            "close",
+            "pre_close",
+            "pct_chg",
+            "volume",
+            "amount",
+            "turnover",
+            "adj_factor",
+            "is_suspended",
+        ]
+    )
+
+
+def resample_commodity_bars_df(
+    df: pl.DataFrame,
+    period: KlinePeriod = "day",
+) -> pl.DataFrame:
+    """Resample daily commodity/spread series to week/month/quarter/year."""
+    if df.is_empty() or period == "day":
+        return df
+
+    if period not in _PERIOD_EVERY:
+        raise ValueError(f"Unsupported kline period: {period}")
+
+    every = _PERIOD_EVERY[period]
+    dyn_kwargs: dict[str, Any] = {"start_by": "monday"} if period == "week" else {}
+
+    sorted_df = df.sort(["symbol", "trade_date"])
+    agg_df = (
+        sorted_df.group_by_dynamic(
+            "trade_date",
+            every=every,
+            group_by="symbol",
+            closed="left",
+            label="left",
+            **dyn_kwargs,
+        )
+        .agg(
+            [
+                pl.col("trade_date").last().alias("_last_td"),
+                pl.col("price").last().round(2).alias("price"),
+                pl.col("ref_futures_price").drop_nulls().last().alias("ref_futures_price"),
+                pl.col("basis").drop_nulls().last().alias("basis"),
+                pl.col("basis_rate").drop_nulls().last().alias("basis_rate"),
+                pl.coalesce([pl.col("open").drop_nulls().first(), pl.col("price").first()])
+                .round(2)
+                .alias("open"),
+                pl.coalesce([pl.col("high").max(), pl.col("price").max()])
+                .round(2)
+                .alias("high"),
+                pl.coalesce([pl.col("low").min(), pl.col("price").min()])
+                .round(2)
+                .alias("low"),
+                pl.col("volume").sum().alias("volume"),
+                pl.col("open_interest").drop_nulls().last().alias("open_interest"),
+                pl.col("source").last().alias("source"),
+            ]
+        )
+        .drop("trade_date")
+        .rename({"_last_td": "trade_date"})
+        .sort(["symbol", "trade_date"])
+    )
+
+    agg_df = agg_df.with_columns(
+        pl.when(pl.col("price").shift(1).over("symbol").abs() > 1e-6)
+        .then(
+            (
+                (pl.col("price") - pl.col("price").shift(1).over("symbol"))
+                / pl.col("price").shift(1).over("symbol").abs()
+                * 100.0
+            ).round(2)
+        )
+        .otherwise(0.0)
+        .alias("pct_chg")
+    )
+
+    return agg_df.select(
+        [
+            "symbol",
+            "trade_date",
+            "price",
+            "ref_futures_price",
+            "basis",
+            "basis_rate",
+            "open",
+            "high",
+            "low",
+            "volume",
+            "open_interest",
+            "pct_chg",
+            "source",
+        ]
+    )
