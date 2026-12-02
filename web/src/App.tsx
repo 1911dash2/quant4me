@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Activity, BarChart3, Database, Filter, FlaskConical } from "lucide-react";
+import { Activity, BarChart3, Database, Filter, FlaskConical, Sparkles } from "lucide-react";
 import { api } from "./api/client";
 import type {
   ScreenResponse,
@@ -12,9 +12,10 @@ import { ScreenerPage } from "./pages/ScreenerPage";
 import { EvaluatorPage } from "./pages/EvaluatorPage";
 import { CommoditiesPage } from "./pages/CommoditiesPage";
 import { DataHubPage } from "./pages/DataHubPage";
+import { StrategyLabPage } from "./pages/StrategyLabPage";
 import { StockKlineModal, type SelectedSignalFocus } from "./components/StockKlineModal";
 
-type TabKey = "screener" | "evaluator" | "commodities" | "data";
+type TabKey = "screener" | "evaluator" | "lab" | "commodities" | "data";
 
 const DEFAULT_UNIVERSE: UniverseConfig = {
   exclude_suspended: true,
@@ -61,6 +62,16 @@ export const App: React.FC = () => {
       }
     } catch {
       // ignore initial empty state
+    }
+  };
+
+  const refreshStrategyCatalog = async () => {
+    try {
+      const stData = await api.getStrategies();
+      setStrategies(stData.strategies);
+      setPresets(stData.presets);
+    } catch {
+      // ignore
     }
   };
 
@@ -266,6 +277,15 @@ export const App: React.FC = () => {
             </button>
             <button
               type="button"
+              onClick={() => setTab("lab")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition ${
+                tab === "lab" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5" /> 策略工坊
+            </button>
+            <button
+              type="button"
               onClick={() => setTab("commodities")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 font-medium transition ${
                 tab === "commodities" ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
@@ -370,6 +390,15 @@ export const App: React.FC = () => {
             onSaveAsPreset={handleSaveAsPreset}
             onDeletePreset={handleDeletePreset}
             onInspectSignal={setActiveSignal}
+          />
+        )}
+
+        {tab === "lab" && (
+          <StrategyLabPage
+            tradeDates={tradeDates}
+            onInspectSignal={setActiveSignal}
+            onCatalogUpdated={refreshStrategyCatalog}
+            onNotify={showToast}
           />
         )}
 

@@ -79,6 +79,32 @@ COMMODITY_BARS_SCHEMA: dict[str, pl.DataType] = {
     "source": pl.Utf8,
 }
 
+VALUATION_SCHEMA: dict[str, pl.DataType] = {
+    "symbol": pl.Utf8,
+    "trade_date": pl.Date,
+    "pe_ttm": pl.Float64,
+    "pb_mrq": pl.Float64,
+    "ps_ttm": pl.Float64,
+    "pcf_ttm": pl.Float64,
+    "total_mv": pl.Float64,
+    "circ_mv": pl.Float64,
+    "source": pl.Utf8,
+}
+
+INDEX_BARS_SCHEMA: dict[str, pl.DataType] = {
+    "symbol": pl.Utf8,
+    "name": pl.Utf8,
+    "trade_date": pl.Date,
+    "open": pl.Float64,
+    "high": pl.Float64,
+    "low": pl.Float64,
+    "close": pl.Float64,
+    "pct_chg": pl.Float64,
+    "volume": pl.Float64,
+    "amount": pl.Float64,
+    "source": pl.Utf8,
+}
+
 
 class MarketRepository:
     """Embedded DuckDB + Parquet repository for A-share metadata, bars, and signal history."""
@@ -87,8 +113,11 @@ class MarketRepository:
         self.data_dir = Path(data_dir)
         self.meta_dir = self.data_dir / "meta"
         self.daily_dir = self.data_dir / "daily"
+        self.valuation_dir = self.data_dir / "valuation"
         self.stocks_path = self.meta_dir / "stocks.parquet"
         self.bars_path = self.daily_dir / "bars.parquet"
+        self.valuation_path = self.valuation_dir / "valuation.parquet"
+        self.index_bars_path = self.daily_dir / "index_bars.parquet"
         self.commodities_path = self.meta_dir / "commodities.parquet"
         self.commodity_bars_path = self.daily_dir / "commodity_bars.parquet"
         self.duckdb_path = self.data_dir / "quant4me.duckdb"
@@ -98,6 +127,7 @@ class MarketRepository:
     def _ensure_dirs_and_tables(self) -> None:
         self.meta_dir.mkdir(parents=True, exist_ok=True)
         self.daily_dir.mkdir(parents=True, exist_ok=True)
+        self.valuation_dir.mkdir(parents=True, exist_ok=True)
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 con.execute(
@@ -177,6 +207,30 @@ class MarketRepository:
                         max_stale_days INTEGER,
                         description VARCHAR,
                         is_builtin BOOLEAN,
+                        updated_at VARCHAR
+                    )
+                    """
+                )
+                con.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS valuation_sync_state (
+                        symbol VARCHAR PRIMARY KEY,
+                        min_date DATE,
+                        max_date DATE,
+                        row_count INTEGER,
+                        source VARCHAR,
+                        updated_at VARCHAR
+                    )
+                    """
+                )
+                con.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS index_sync_state (
+                        symbol VARCHAR PRIMARY KEY,
+                        min_date DATE,
+                        max_date DATE,
+                        row_count INTEGER,
+                        source VARCHAR,
                         updated_at VARCHAR
                     )
                     """
@@ -363,6 +417,26 @@ class MarketRepository:
                 if removed_seed_commodity_bars > 0:
                     self._atomic_write_parquet(kept_cbars, self.commodity_bars_path)
                     self._rebuild_commodity_sync_state(kept_cbars)
+
+            if purge_seed and self.valuation_path.exists():
+                existing_val = pl.read_parquet(self.valuation_path)
+                kept_val = existing_val.filter(
+                    (pl.col("source") != "seed") & (~pl.col("symbol").str.starts_with("999"))
+                )
+                if kept_val.height != existing_val.height:
+                    self._atomic_write_parquet(kept_val, self.valuation_path)
+                    with duckdb.connect(str(self.duckdb_path)) as con:
+                        con.execute(
+                            "DELETE FROM valuation_sync_state WHERE source = 'seed' OR symbol LIKE '999%'"
+                        )
+
+            if purge_seed and self.index_bars_path.exists():
+                existing_idx = pl.read_parquet(self.index_bars_path)
+                kept_idx = existing_idx.filter(pl.col("source") != "seed")
+                if kept_idx.height != existing_idx.height:
+                    self._atomic_write_parquet(kept_idx, self.index_bars_path)
+                    with duckdb.connect(str(self.duckdb_path)) as con:
+                        con.execute("DELETE FROM index_sync_state WHERE source = 'seed'")
 
             return {
                 "removed_seed_symbols": len(seed_remove),
@@ -1370,8 +1444,233 @@ class MarketRepository:
                 )
                 return True
 
+    @staticmethod
+    def _cast_valuation_df(df: pl.DataFrame, default_source: str = "baostock") -> pl.DataFrame:
+        if df.is_empty():
+            return pl.DataFrame(schema=VALUATION_SCHEMA)
+        exprs: list[pl.Expr] = []
+        for col, dtype in VALUATION_SCHEMA.items():
+            if col in df.columns:
+                if col == "trade_date" and df.schema[col] != pl.Date:
+                    exprs.append(
+                        pl.col(col)
+                        .cast(pl.Utf8)
+                        .str.slice(0, 10)
+                        .str.to_date("%Y-%m-%d", strict=False)
+                        .alias(col)
+                    )
+                else:
+                    exprs.append(pl.col(col).cast(dtype))
+            elif col == "source":
+                exprs.append(pl.lit(default_source).cast(dtype).alias(col))
+            else:
+                exprs.append(pl.lit(None).cast(dtype).alias(col))
+        return df.select(exprs).filter(pl.col("trade_date").is_not_null())
+
+    def upsert_valuation_bars(self, df: pl.DataFrame, source: str = "baostock") -> int:
+        if df.is_empty():
+            return 0
+        with self._lock:
+            incoming = self._cast_valuation_df(df, default_source=source)
+            if incoming.is_empty():
+                return 0
+            if self.valuation_path.exists():
+                existing = self._cast_valuation_df(pl.read_parquet(self.valuation_path))
+                merged = pl.concat([existing, incoming], how="vertical")
+            else:
+                merged = incoming
+            merged = merged.unique(subset=["symbol", "trade_date"], keep="last").sort(
+                ["symbol", "trade_date"]
+            )
+            self._atomic_write_parquet(merged, self.valuation_path)
+
+            touched = incoming.select("symbol").unique().to_series().to_list()
+            stats = (
+                merged.filter(pl.col("symbol").is_in(touched))
+                .group_by("symbol")
+                .agg(
+                    pl.col("trade_date").min().alias("min_date"),
+                    pl.col("trade_date").max().alias("max_date"),
+                    pl.len().cast(pl.Int32).alias("row_count"),
+                    pl.col("source").last().alias("last_source"),
+                )
+            )
+            now_iso = dt.datetime.now().isoformat(timespec="seconds")
+            rows = [
+                (
+                    r["symbol"],
+                    r["min_date"],
+                    r["max_date"],
+                    int(r["row_count"]),
+                    r["last_source"] or source,
+                    now_iso,
+                )
+                for r in stats.iter_rows(named=True)
+            ]
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                con.executemany(
+                    """
+                    INSERT OR REPLACE INTO valuation_sync_state
+                    (symbol, min_date, max_date, row_count, source, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+            return incoming.height
+
+    def load_valuation_bars(
+        self,
+        start_date: str | dt.date | None = None,
+        end_date: str | dt.date | None = None,
+        symbols: list[str] | None = None,
+    ) -> pl.DataFrame:
+        with self._lock:
+            if not self.valuation_path.exists():
+                return pl.DataFrame(schema=VALUATION_SCHEMA)
+            lf = pl.scan_parquet(self.valuation_path)
+            if start_date is not None:
+                sd = dt.date.fromisoformat(start_date) if isinstance(start_date, str) else start_date
+                lf = lf.filter(pl.col("trade_date") >= pl.lit(sd))
+            if end_date is not None:
+                ed = dt.date.fromisoformat(end_date) if isinstance(end_date, str) else end_date
+                lf = lf.filter(pl.col("trade_date") <= pl.lit(ed))
+            if symbols:
+                norm_syms = [normalize_symbol(s) for s in symbols]
+                lf = lf.filter(pl.col("symbol").is_in(norm_syms))
+            return lf.sort(["symbol", "trade_date"]).collect()
+
+    def get_valuation_sync_state_map(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                rows = con.execute(
+                    "SELECT symbol, min_date, max_date, row_count, source, updated_at FROM valuation_sync_state"
+                ).fetchall()
+            return {
+                r[0]: {
+                    "min_date": str(r[1]) if r[1] else None,
+                    "max_date": str(r[2]) if r[2] else None,
+                    "row_count": r[3],
+                    "source": r[4],
+                    "updated_at": r[5],
+                }
+                for r in rows
+            }
+
+    @staticmethod
+    def _cast_index_bars_df(df: pl.DataFrame, default_source: str = "baostock") -> pl.DataFrame:
+        if df.is_empty():
+            return pl.DataFrame(schema=INDEX_BARS_SCHEMA)
+        exprs: list[pl.Expr] = []
+        for col, dtype in INDEX_BARS_SCHEMA.items():
+            if col in df.columns:
+                if col == "trade_date" and df.schema[col] != pl.Date:
+                    exprs.append(
+                        pl.col(col)
+                        .cast(pl.Utf8)
+                        .str.slice(0, 10)
+                        .str.to_date("%Y-%m-%d", strict=False)
+                        .alias(col)
+                    )
+                else:
+                    exprs.append(pl.col(col).cast(dtype))
+            elif col == "source":
+                exprs.append(pl.lit(default_source).cast(dtype).alias(col))
+            elif col == "name":
+                exprs.append(pl.lit("").cast(dtype).alias(col))
+            else:
+                exprs.append(pl.lit(0.0).cast(dtype).alias(col))
+        return df.select(exprs).filter(pl.col("trade_date").is_not_null())
+
+    def upsert_index_bars(self, df: pl.DataFrame, source: str = "baostock") -> int:
+        if df.is_empty():
+            return 0
+        with self._lock:
+            incoming = self._cast_index_bars_df(df, default_source=source)
+            if incoming.is_empty():
+                return 0
+            if self.index_bars_path.exists():
+                existing = self._cast_index_bars_df(pl.read_parquet(self.index_bars_path))
+                merged = pl.concat([existing, incoming], how="vertical")
+            else:
+                merged = incoming
+            merged = merged.unique(subset=["symbol", "trade_date"], keep="last").sort(
+                ["symbol", "trade_date"]
+            )
+            self._atomic_write_parquet(merged, self.index_bars_path)
+
+            touched = incoming.select("symbol").unique().to_series().to_list()
+            stats = (
+                merged.filter(pl.col("symbol").is_in(touched))
+                .group_by("symbol")
+                .agg(
+                    pl.col("trade_date").min().alias("min_date"),
+                    pl.col("trade_date").max().alias("max_date"),
+                    pl.len().cast(pl.Int32).alias("row_count"),
+                    pl.col("source").last().alias("last_source"),
+                )
+            )
+            now_iso = dt.datetime.now().isoformat(timespec="seconds")
+            rows = [
+                (
+                    r["symbol"],
+                    r["min_date"],
+                    r["max_date"],
+                    int(r["row_count"]),
+                    r["last_source"] or source,
+                    now_iso,
+                )
+                for r in stats.iter_rows(named=True)
+            ]
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                con.executemany(
+                    """
+                    INSERT OR REPLACE INTO index_sync_state
+                    (symbol, min_date, max_date, row_count, source, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    rows,
+                )
+            return incoming.height
+
+    def load_index_bars(
+        self,
+        symbol: str | None = None,
+        start_date: str | dt.date | None = None,
+        end_date: str | dt.date | None = None,
+    ) -> pl.DataFrame:
+        with self._lock:
+            if not self.index_bars_path.exists():
+                return pl.DataFrame(schema=INDEX_BARS_SCHEMA)
+            lf = pl.scan_parquet(self.index_bars_path)
+            if symbol:
+                lf = lf.filter(pl.col("symbol") == normalize_symbol(symbol))
+            if start_date is not None:
+                sd = dt.date.fromisoformat(start_date) if isinstance(start_date, str) else start_date
+                lf = lf.filter(pl.col("trade_date") >= pl.lit(sd))
+            if end_date is not None:
+                ed = dt.date.fromisoformat(end_date) if isinstance(end_date, str) else end_date
+                lf = lf.filter(pl.col("trade_date") <= pl.lit(ed))
+            return lf.sort(["symbol", "trade_date"]).collect()
+
+    def get_index_sync_state_map(self) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                rows = con.execute(
+                    "SELECT symbol, min_date, max_date, row_count, source, updated_at FROM index_sync_state"
+                ).fetchall()
+            return {
+                r[0]: {
+                    "min_date": str(r[1]) if r[1] else None,
+                    "max_date": str(r[2]) if r[2] else None,
+                    "row_count": r[3],
+                    "source": r[4],
+                    "updated_at": r[5],
+                }
+                for r in rows
+            }
+
     def build_strategy_context(self) -> StrategyContext:
-        """Assemble optional point-in-time commodity context for cross-asset strategies."""
+        """Assemble optional point-in-time commodity, valuation, and index context for strategies."""
         if not self.commodities_path.exists():
             self.ensure_commodity_baseline()
         return StrategyContext(
@@ -1379,4 +1678,6 @@ class MarketRepository:
             commodity_stock_map=self.load_commodity_stock_map_df(),
             commodities_meta=self.load_commodities(),
             spread_recipes=self.list_spread_recipes(),
+            valuation_bars=self.load_valuation_bars(),
+            index_bars=self.load_index_bars(),
         )

@@ -6,6 +6,9 @@
 
 ## 2026-12-02
 
+- **新增 AI「策略工坊 (Strategy Lab)」全链路能力**：新增 `strategy_lab/`（多模型 OpenAI/Anthropic 适配器 + 免 Key 本地规则解析引擎、JSON DSL 编译与独立 `BaseStrategy` 代码生成器）、`portfolio_backtester.py`（次日开盘买入、持仓上限、止盈止损、佣金/印花税/滑点与沪深300基准对比）及双端「策略工坊」页面与 `quant4me lab` CLI。
+- **两阶段数据充足性校验与按需估值/指数同步**：新增独立 `data/valuation/valuation.parquet`（`pe_ttm/pb_mrq/ps_ttm/pcf_ttm/total_mv/circ_mv`）与 `data/daily/index_bars.parquet`，通过 BaoStock 按需补齐回测池估值与基准指数并自动复检解锁；对财报、资金流、北向、概念等暂不支持条件给出缺失提示与一键剥离重生成。
+- **第三方实验区隔离与主模块一键吸收**：生成的实验策略以 `<id>.json` + 纯独立 `<id>.py` 保存在 `lab_strategies/`，支持 `lab.enable_in_main` 开关挂载以及 Web 一键「吸收进主模块」/ CLI `quant4me lab promote <id>` 热合入 `src/quant4me/strategies/`。
 - **品牌展示名升级为 Quant4Mine**：将内置看板、React 前端、FastAPI 文档标题及 `README.md` 展示品牌更新为 `Quant4Mine`（保留底层 Python 包名 `quant4me`、CLI 入口与 `quant4me.duckdb` 存储结构以确保零迁移风险）。
 - **K 线周期自适应默认视口与旧后端检测提示**：切换 K 线周期时自动匹配舒适默认视口跨度（`日K` 近半年 / `周K` 近3年 / `月季年K` 全部历史），并在后端响应未包含目标 `period` 字段时通过前端 Toast 提示重启服务。
 - **K 线动态缩放拖拽与默认前复权视图**：升级内置看板与 React 端的个股 K 线弹窗及大宗商品走势图，预加载全量本地历史并支持以鼠标光标为锚点的滚轮无级缩放、按住左键左右拖拽平移、底部缩略导航滑块（Minimap Slider）以及毫秒级本地快捷视口切换，个股看盘默认启用前复权（`qfq`）。

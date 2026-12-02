@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import pkgutil
+from pathlib import Path
 from typing import Any
 
 import quant4me.strategies as _strategies_pkg
@@ -11,6 +13,9 @@ from quant4me.strategies.base import BaseStrategy
 
 _REGISTRY: dict[str, type[BaseStrategy]] = {}
 _DISCOVERED = False
+_EXTERNAL_LAB_IDS: set[str] = set()
+_CUSTOM_PROMOTED_IDS: set[str] = set()
+_BUILTIN_IDS: set[str] = set()
 
 
 def _discover_strategies() -> None:
@@ -22,12 +27,82 @@ def _discover_strategies() -> None:
         if name.startswith("_") or name in {"base", "registry"}:
             continue
         importlib.import_module(f"quant4me.strategies.{name}")
+    _BUILTIN_IDS.update(sid for sid in _REGISTRY if not sid.startswith("_") and sid not in _EXTERNAL_LAB_IDS)
     _DISCOVERED = True
 
 
 def register_strategy(cls: type[BaseStrategy]) -> type[BaseStrategy]:
     _REGISTRY[cls.strategy_id] = cls
     return cls
+
+
+def register_ephemeral_strategy(strategy_id: str, cls: type[BaseStrategy]) -> None:
+    """Register an internal draft strategy (e.g. _lab_draft) for K-line inspection without listing it."""
+    _REGISTRY[strategy_id] = cls
+
+
+def refresh_strategies(
+    lab_dir: Path | None = None,
+    include_lab: bool = False,
+    extra_builtin_dir: Path | None = None,
+) -> None:
+    """Re-scan builtin strategies and optionally load/unload external lab or extra promoted strategies."""
+    global _DISCOVERED
+    for sid in list(_EXTERNAL_LAB_IDS) + list(_CUSTOM_PROMOTED_IDS):
+        _REGISTRY.pop(sid, None)
+    _EXTERNAL_LAB_IDS.clear()
+    _CUSTOM_PROMOTED_IDS.clear()
+
+    importlib.invalidate_caches()
+    _DISCOVERED = False
+    _discover_strategies()
+
+    default_strat_dir = Path(_strategies_pkg.__file__).resolve().parent
+    if (
+        extra_builtin_dir is not None
+        and extra_builtin_dir.exists()
+        and extra_builtin_dir.resolve() != default_strat_dir
+    ):
+        for py_path in sorted(extra_builtin_dir.glob("*.py")):
+            if py_path.name.startswith("_") or py_path.stem in {"base", "registry"}:
+                continue
+            mod_name = f"_quant4me_promoted_{py_path.stem}"
+            spec = importlib.util.spec_from_file_location(mod_name, py_path)
+            if spec is None or spec.loader is None:
+                continue
+            before_keys = set(_REGISTRY.keys())
+            try:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                for sid in set(_REGISTRY.keys()) - before_keys:
+                    if not sid.startswith("_"):
+                        _CUSTOM_PROMOTED_IDS.add(sid)
+            except Exception:
+                continue
+
+    if include_lab and lab_dir is not None and lab_dir.exists():
+        for py_path in sorted(lab_dir.glob("*.py")):
+            if py_path.name.startswith("_"):
+                continue
+            mod_name = f"_quant4me_lab_ext_{py_path.stem}"
+            spec = importlib.util.spec_from_file_location(mod_name, py_path)
+            if spec is None or spec.loader is None:
+                continue
+            before_keys = set(_REGISTRY.keys())
+            protected = _BUILTIN_IDS | _CUSTOM_PROMOTED_IDS
+            saved_builtins = {k: _REGISTRY[k] for k in protected if k in _REGISTRY}
+            try:
+                mod = importlib.util.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                for k, v in saved_builtins.items():
+                    _REGISTRY[k] = v
+                added = set(_REGISTRY.keys()) - before_keys
+                for sid in added:
+                    if sid not in protected and not sid.startswith("_"):
+                        _EXTERNAL_LAB_IDS.add(sid)
+            except Exception:
+                for k, v in saved_builtins.items():
+                    _REGISTRY[k] = v
 
 
 def get_strategy_cls(strategy_id: str) -> type[BaseStrategy]:
@@ -41,6 +116,8 @@ def list_strategies() -> list[dict[str, Any]]:
     _discover_strategies()
     result = []
     for sid, cls in _REGISTRY.items():
+        if sid.startswith("_"):
+            continue
         result.append(
             {
                 "strategy_id": sid,
@@ -48,6 +125,7 @@ def list_strategies() -> list[dict[str, Any]]:
                 "description": cls.description,
                 "default_params": cls.default_params(),
                 "param_schema": cls.param_schema(),
+                "is_lab_external": sid in _EXTERNAL_LAB_IDS,
             }
         )
     return result
@@ -59,6 +137,8 @@ def ensure_builtin_presets(repo: MarketRepository) -> None:
     existing_names = {p["preset_name"] for p in repo.list_strategy_presets()}
     default_universe = UniverseConfig().model_dump()
     for sid, cls in _REGISTRY.items():
+        if sid.startswith("_"):
+            continue
         if sid not in existing_names:
             repo.upsert_strategy_preset(
                 preset_name=sid,

@@ -37,3 +37,21 @@ class DataProvider(ABC):
         """Return (bars_df, source_name). Composite providers override to report hit source."""
         df = await self.fetch_daily_bars(symbol, start_date, end_date)
         return df, self.name
+
+    async def fetch_valuation_bars(
+        self,
+        symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> pl.DataFrame:
+        """Optional daily valuation series (PE/PB/PS/PCF/MV); defaults to empty DataFrame."""
+        return pl.DataFrame()
+
+    async def fetch_index_bars(
+        self,
+        index_symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> pl.DataFrame:
+        """Optional benchmark index daily series; defaults to empty DataFrame."""
+        return pl.DataFrame()

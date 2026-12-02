@@ -1,0 +1,60 @@
+providers:
+  - id: rule_local
+    name: 内置规则解析引擎 (免Key直连)
+    protocol: local_rule
+    model: quant4me-rule-v1
+    requires_key: false
+    description: 本地确定性中文选股句式解析，无需大模型 API Key 即可验证全流程。
+
+  - id: deepseek
+    name: DeepSeek (deepseek-chat)
+    protocol: openai
+    base_url: https://api.deepseek.com/v1
+    model: deepseek-chat
+    api_key_env: DEEPSEEK_API_KEY
+    requires_key: true
+    description: DeepSeek 官方 OpenAI 兼容接口
+
+  - id: qwen
+    name: 通义千问 (qwen-plus)
+    protocol: openai
+    base_url: https://dashscope.aliyuncs.com/compatible-mode/v1
+    model: qwen-plus
+    api_key_env: DASHSCOPE_API_KEY
+    requires_key: true
+    description: 阿里云百炼 OpenAI 兼容接口
+
+  - id: kimi
+    name: Kimi 月之暗面 (moonshot-v1-32k)
+    protocol: openai
+    base_url: https://api.moonshot.cn/v1
+    model: moonshot-v1-32k
+    api_key_env: MOONSHOT_API_KEY
+    requires_key: true
+    description: Moonshot AI OpenAI 兼容接口
+
+  - id: openai
+    name: OpenAI (gpt-4o)
+    protocol: openai
+    base_url: https://api.openai.com/v1
+    model: gpt-4o
+    api_key_env: OPENAI_API_KEY
+    requires_key: true
+    description: OpenAI Chat Completions 接口
+
+  - id: anthropic
+    name: Anthropic Claude (claude-sonnet-4-5)
+    protocol: anthropic
+    base_url: https://api.anthropic.com/v1
+    model: claude-sonnet-4-5
+    api_key_env: ANTHROPIC_API_KEY
+    requires_key: true
+    description: Anthropic Messages API 接口
+
+  - id: ollama
+    name: 本地 Ollama (qwen2.5:14b)
+    protocol: openai
+    base_url: http://127.0.0.1:11434/v1
+    model: qwen2.5:14b
+    requires_key: false
+    description: 本地运行的 Ollama OpenAI 兼容服务

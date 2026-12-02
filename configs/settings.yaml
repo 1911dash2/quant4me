@@ -12,4 +12,9 @@ sync:
     - sina
     - tencent
 
+lab:
+  lab_dir: lab_strategies
+  enable_in_main: false
+  llm_config_path: configs/llm.yaml
+
 configs_dir: configs

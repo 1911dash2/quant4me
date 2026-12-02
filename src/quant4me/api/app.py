@@ -15,6 +15,7 @@ from quant4me.config import (
     get_project_root,
     load_settings,
     resolve_data_dir,
+    resolve_lab_dir,
     resolve_snapshot_url,
     should_auto_load_snapshot,
 )
@@ -29,6 +30,7 @@ from quant4me.core.models import (
 from quant4me.evaluator.signal_evaluator import SignalEvaluator
 from quant4me.pipelines.commodity_service import CommodityService
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
+from quant4me.pipelines.lab_service import StrategyLabService, SyncTaskItem
 from quant4me.pipelines.screen_service import ScreeningService
 from quant4me.pipelines.snapshot_service import export_snapshot_archive
 from quant4me.pipelines.sync_service import DataSyncService
@@ -40,6 +42,7 @@ from quant4me.strategies.registry import (
     list_strategies,
     load_preset,
     load_presets,
+    refresh_strategies,
     save_preset,
 )
 
@@ -145,6 +148,51 @@ class SpreadRecipeSaveRequest(BaseModel):
     description: str = ""
 
 
+class LabGenerateRequest(BaseModel):
+    prompt: str
+    provider_id: str = "rule_local"
+    ignore_unsupported: bool = False
+    universe: dict[str, Any] | None = None
+    symbols: list[str] = Field(default_factory=list)
+    start_date: str | None = None
+    end_date: str | None = None
+    benchmark_symbol: str = "000300.SH"
+
+
+class LabCheckDataRequest(BaseModel):
+    dsl: dict[str, Any] | None = None
+    universe: dict[str, Any] | None = None
+    symbols: list[str] = Field(default_factory=list)
+    start_date: str | None = None
+    end_date: str | None = None
+    benchmark_symbol: str = "000300.SH"
+
+
+class LabSyncStartRequest(BaseModel):
+    tasks: list[SyncTaskItem] = Field(default_factory=list)
+
+
+class LabBacktestRequest(BaseModel):
+    dsl: dict[str, Any]
+    param_overrides: dict[str, Any] = Field(default_factory=dict)
+    universe: dict[str, Any] | None = None
+    symbols: list[str] = Field(default_factory=list)
+    start_date: str | None = None
+    end_date: str | None = None
+    backtest_config: dict[str, Any] = Field(default_factory=dict)
+
+
+class LabSaveStrategyRequest(BaseModel):
+    dsl: dict[str, Any]
+    display_name: str | None = None
+    description: str | None = None
+    param_overrides: dict[str, Any] = Field(default_factory=dict)
+
+
+class LabConfigUpdateRequest(BaseModel):
+    enable_in_main: bool
+
+
 def create_app(
     project_root: Path | None = None,
     provider: DataProvider | None = None,
@@ -152,6 +200,16 @@ def create_app(
     root = project_root or get_project_root()
     settings = load_settings(root)
     data_dir = resolve_data_dir(settings, root)
+    extra_strat_dir = (
+        root / "src" / "quant4me" / "strategies"
+        if root != get_project_root()
+        else None
+    )
+    refresh_strategies(
+        lab_dir=resolve_lab_dir(settings, root),
+        include_lab=bool(settings.lab.enable_in_main),
+        extra_builtin_dir=extra_strat_dir,
+    )
 
     repo = MarketRepository(data_dir)
     sync_service = DataSyncService(
@@ -164,6 +222,13 @@ def create_app(
     screen_service = ScreeningService(repo=repo)
     evaluator = SignalEvaluator(repo=repo)
     commodity_service = CommodityService(repo=repo)
+    lab_service = StrategyLabService(
+        repo=repo,
+        sync_service=sync_service,
+        settings=settings,
+        project_root=root,
+        provider=provider,
+    )
 
     @asynccontextmanager
     async def _lifespan(_app: FastAPI):
@@ -563,6 +628,137 @@ def create_app(
                 limit=limit,
                 period=period,
             )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    # ------------------------------------------------------------------
+    # Strategy Lab endpoints
+    # ------------------------------------------------------------------
+
+    @app.get("/api/lab/providers")
+    async def lab_providers() -> dict[str, Any]:
+        return {
+            "providers": lab_service.list_providers(),
+            "config": lab_service.get_config(),
+        }
+
+    @app.get("/api/lab/config")
+    async def lab_get_config() -> dict[str, Any]:
+        return lab_service.get_config()
+
+    @app.put("/api/lab/config")
+    async def lab_update_config(req: LabConfigUpdateRequest) -> dict[str, Any]:
+        return lab_service.update_config(req.enable_in_main)
+
+    @app.post("/api/lab/generate")
+    async def lab_generate(req: LabGenerateRequest) -> dict[str, Any]:
+        try:
+            univ = UniverseConfig.model_validate(req.universe) if req.universe else None
+            return await lab_service.generate(
+                prompt=req.prompt,
+                provider_id=req.provider_id,
+                ignore_unsupported=req.ignore_unsupported,
+                universe=univ,
+                symbols=req.symbols or None,
+                start_date=req.start_date,
+                end_date=req.end_date,
+                benchmark_symbol=req.benchmark_symbol,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/lab/check-data")
+    async def lab_check_data(req: LabCheckDataRequest) -> dict[str, Any]:
+        try:
+            from quant4me.strategy_lab.dsl import StrategyDSL
+
+            dsl = StrategyDSL.model_validate(req.dsl) if req.dsl else None
+            univ = UniverseConfig.model_validate(req.universe) if req.universe else None
+            return lab_service.check_data(
+                dsl=dsl,
+                universe=univ,
+                symbols=req.symbols or None,
+                start_date=req.start_date,
+                end_date=req.end_date,
+                benchmark_symbol=req.benchmark_symbol,
+            ).model_dump()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/lab/sync/start")
+    async def lab_sync_start(req: LabSyncStartRequest) -> dict[str, Any]:
+        try:
+            st = await lab_service.start_sync(req.tasks)
+            return st.model_dump()
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/lab/sync/stop")
+    async def lab_sync_stop() -> dict[str, Any]:
+        return lab_service.stop_sync().model_dump()
+
+    @app.get("/api/lab/sync/status")
+    async def lab_sync_status() -> dict[str, Any]:
+        return lab_service.get_sync_status().model_dump()
+
+    @app.post("/api/lab/backtest")
+    async def lab_backtest(req: LabBacktestRequest) -> dict[str, Any]:
+        try:
+            return lab_service.run_backtest(
+                dsl_dict=req.dsl,
+                param_overrides=req.param_overrides,
+                universe_dict=req.universe,
+                symbols=req.symbols or None,
+                start_date=req.start_date,
+                end_date=req.end_date,
+                backtest_config_dict=req.backtest_config,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/lab/strategies")
+    async def lab_list_strategies() -> dict[str, Any]:
+        return {"strategies": lab_service.list_saved()}
+
+    @app.get("/api/lab/strategies/{strategy_id}")
+    async def lab_get_strategy(strategy_id: str) -> dict[str, Any]:
+        try:
+            return lab_service.get_saved(strategy_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.put("/api/lab/strategies/{strategy_id}")
+    async def lab_save_strategy(strategy_id: str, req: LabSaveStrategyRequest) -> dict[str, Any]:
+        try:
+            return lab_service.save_strategy(
+                strategy_id=strategy_id,
+                dsl_dict=req.dsl,
+                display_name=req.display_name,
+                description=req.description,
+                param_overrides=req.param_overrides,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.delete("/api/lab/strategies/{strategy_id}")
+    async def lab_delete_strategy(strategy_id: str) -> dict[str, Any]:
+        try:
+            return lab_service.delete_strategy(strategy_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/lab/strategies/{strategy_id}/promote")
+    async def lab_promote_strategy(strategy_id: str) -> dict[str, Any]:
+        try:
+            return lab_service.promote_strategy(strategy_id)
+        except KeyError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

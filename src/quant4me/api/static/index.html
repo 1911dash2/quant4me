@@ -159,6 +159,7 @@
       <div class="tabs">
         <button class="tab-btn active" data-tab="screener">选股工作台</button>
         <button class="tab-btn" data-tab="evaluator">历史信号统计</button>
+        <button class="tab-btn" data-tab="lab">策略工坊</button>
         <button class="tab-btn" data-tab="commodities">大宗/化工看板</button>
         <button class="tab-btn" data-tab="data">数据管理中心</button>
       </div>
@@ -593,6 +594,196 @@
         </div>
       </div>
     </section>
+
+    <!-- TAB 5: STRATEGY LAB (AI 策略工坊) -->
+    <section id="tab-lab" class="hidden">
+      <div class="grid-screen">
+        <!-- Left Sidebar: Saved Lab Strategies & Main Integration -->
+        <aside class="card" style="display:flex;flex-direction:column;gap:14px;">
+          <div>
+            <div class="row-between" style="margin-bottom:6px;">
+              <b style="color:#fff;font-size:14px;">第三方实验策略库</b>
+              <button type="button" id="btnLabRefreshList" class="btn" style="padding:3px 8px;font-size:11px;">刷新</button>
+            </div>
+            <div style="font-size:11px;color:var(--muted);">独立存放于 <span class="mono">lab_strategies/</span>，验证有效后可一键吸收进主模块。</div>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:8px;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;cursor:pointer;font-size:12px;">
+            <input type="checkbox" id="labEnableInMain" style="width:auto;" />
+            <span>主模块直接启用实验策略</span>
+          </label>
+
+          <div id="labSavedList" style="display:flex;flex-direction:column;gap:8px;max-height:560px;overflow-y:auto;">
+            <div style="color:var(--muted);font-size:12px;">暂无已保存的实验策略</div>
+          </div>
+        </aside>
+
+        <!-- Right Main Area: Upper Generator + Lower Backtest -->
+        <div style="display:flex;flex-direction:column;gap:16px;">
+          <!-- Upper: Chat / NL Prompt & Data Check -->
+          <div class="card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <div>
+                <b style="color:#fff;font-size:15px;">AI 自然语言策略工坊</b>
+                <div style="font-size:11px;color:var(--muted);margin-top:2px;">输入中文选股思路 -> 校验本地数据充足性（缺可同步数据自动补齐）-> 结构化 DSL 编译回测</div>
+              </div>
+              <div style="min-width:260px;">
+                <select id="labProviderSelect"></select>
+              </div>
+            </div>
+
+            <div class="chip-wrap" style="margin-bottom:10px;">
+              <button type="button" class="chip lab-preset-prompt" data-prompt="市盈率小于30，放量2倍，站上20日均线，剔除ST">示例1: 低PE放量站上20日线</button>
+              <button type="button" class="chip lab-preset-prompt" data-prompt="MACD金叉，创20日新高，换手率大于3%，排除北交所">示例2: MACD金叉创20日新高</button>
+              <button type="button" class="chip lab-preset-prompt" data-prompt="市盈率小于25，主力资金净流入，放量2倍">示例3: 含暂不支持条件演示</button>
+            </div>
+
+            <div style="display:flex;gap:10px;align-items:flex-end;">
+              <textarea id="labPromptInput" rows="2" placeholder="例如：市盈率小于30，总市值小于200亿，5日均线上穿10日均线且放量2倍，剔除ST..." style="flex:1;background:var(--bg);color:var(--text);border:1px solid #334155;border-radius:8px;padding:8px 10px;font-size:12px;resize:vertical;outline:none;"></textarea>
+              <button type="button" id="btnLabGenerate" class="btn btn-primary" style="height:54px;min-width:118px;">生成策略</button>
+            </div>
+
+            <!-- Data Sufficiency & Auto-Sync Card -->
+            <div id="labDataCheckBox" class="hidden" style="margin-top:12px;border-radius:10px;padding:12px;border:1px solid var(--border);background:var(--bg);"></div>
+
+            <!-- Generated Strategy Explanation, Editable Params & Save -->
+            <div id="labDslCard" class="hidden" style="margin-top:12px;border-top:1px solid var(--border);padding-top:12px;">
+              <div class="row-between" style="margin-bottom:8px;">
+                <div>
+                  <b id="labDslTitle" style="color:#fff;font-size:14px;">-</b>
+                  <span id="labDslMeta" class="badge" style="margin-left:8px;">-</span>
+                </div>
+                <div class="row">
+                  <button type="button" id="btnLabToggleCode" class="btn" style="padding:4px 10px;font-size:11px;">查看独立 Python 代码</button>
+                </div>
+              </div>
+              <div id="labDslExplain" style="font-size:12px;color:#cbd5e1;margin-bottom:10px;"></div>
+              <div style="font-size:11px;color:var(--muted);margin-bottom:6px;">条件树与可调参数（修改数值后可直接重跑回测）</div>
+              <div id="labParamEditor" class="cards-3" style="gap:10px;margin-bottom:12px;"></div>
+
+              <pre id="labPyPreview" class="hidden mono" style="background:#020617;border:1px solid var(--border);border-radius:8px;padding:10px;font-size:11px;color:#cbd5e1;max-height:240px;overflow:auto;margin-bottom:12px;white-space:pre-wrap;"></pre>
+
+              <div class="row" style="flex-wrap:wrap;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+                <input type="text" id="labSaveId" placeholder="策略ID (小写字母/数字/下划线, 如 low_pe_surge)" style="flex:1;min-width:190px;" />
+                <input type="text" id="labSaveName" placeholder="策略显示名称" style="flex:1;min-width:180px;" />
+                <button type="button" id="btnLabSave" class="btn btn-emerald">保存至实验模块</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Lower: Backtest Configuration & Dual Results -->
+          <div class="card">
+            <div class="row-between" style="margin-bottom:10px;">
+              <b style="color:#fff;font-size:15px;">策略回测验证（指定标的 / 股票池）</b>
+              <button type="button" id="btnLabRunBacktest" class="btn btn-amber" disabled>运行回测验证</button>
+            </div>
+
+            <div class="cards-3" style="gap:10px;margin-bottom:10px;">
+              <div>
+                <label class="label">指定股票标的 (留空则按板块全量)</label>
+                <input type="text" id="labSymbols" placeholder="如 000001,600519 或 999001.SH" />
+              </div>
+              <div>
+                <label class="label">回测区间</label>
+                <div class="row">
+                  <input type="date" id="labStartDate" />
+                  <span style="color:var(--muted)">~</span>
+                  <input type="date" id="labEndDate" />
+                </div>
+              </div>
+              <div>
+                <label class="label">业绩对比基准 &amp; 筛选</label>
+                <div class="row">
+                  <select id="labBenchmark" style="flex:1;">
+                    <option value="000300.SH">沪深300 (000300.SH)</option>
+                    <option value="000905.SH">中证500 (000905.SH)</option>
+                  </select>
+                  <label style="display:flex;align-items:center;gap:4px;font-size:11px;white-space:nowrap;">
+                    <input type="checkbox" id="labExcludeSt" style="width:auto;" /> 剔除ST
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div class="row" style="flex-wrap:wrap;gap:10px;margin-bottom:12px;">
+              <div id="labBoardChips" class="chip-wrap" style="flex:1;"></div>
+              <div class="row" style="gap:8px;flex-wrap:wrap;font-size:11px;color:var(--muted);">
+                <span>持有<input type="number" id="labHoldDays" value="5" min="1" max="120" style="width:54px;margin-left:3px;" />天</span>
+                <span>止盈<input type="number" id="labTakeProfit" value="15" step="0.5" style="width:58px;margin-left:3px;" />%</span>
+                <span>止损<input type="number" id="labStopLoss" value="8" step="0.5" style="width:58px;margin-left:3px;" />%</span>
+                <span>上限<input type="number" id="labMaxPos" value="10" min="1" max="50" style="width:54px;margin-left:3px;" />只</span>
+                <span>佣金<input type="number" id="labCommission" value="0.0003" step="0.0001" style="width:72px;margin-left:3px;" /></span>
+                <span>印花税<input type="number" id="labStampDuty" value="0.0005" step="0.0001" style="width:72px;margin-left:3px;" /></span>
+                <span>滑点<input type="number" id="labSlippage" value="0.001" step="0.0005" style="width:68px;margin-left:3px;" /></span>
+              </div>
+            </div>
+
+            <div class="seg" style="max-width:340px;margin-bottom:14px;">
+              <button type="button" class="active" data-lab-subtab="portfolio">组合回测 (净值曲线)</button>
+              <button type="button" data-lab-subtab="signals">信号胜率统计 (T+N)</button>
+            </div>
+
+            <!-- Subtab 1: Portfolio Backtest -->
+            <div id="labPanePortfolio">
+              <div id="labBtMetrics" class="kpi-grid"></div>
+              <div class="card" style="background:var(--bg);margin-bottom:14px;padding:12px;">
+                <div class="row-between" style="margin-bottom:8px;">
+                  <b style="color:#fff;font-size:13px;">策略净值 vs 基准指数 &amp; 回撤曲线</b>
+                  <span id="labCurveLegend" style="font-size:11px;color:var(--muted);">
+                    <span style="color:#ef4444;">■ 策略净值</span> · <span style="color:#38bdf8;">-- 对比基准</span> · <span style="color:#22c55e;">▓ 动态回撤</span>
+                  </span>
+                </div>
+                <div id="labEquityChart" style="width:100%;min-height:240px;"></div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>股票</th>
+                      <th>信号日</th>
+                      <th>买入日</th>
+                      <th>买入价</th>
+                      <th>卖出日</th>
+                      <th>卖出价</th>
+                      <th>持有天数</th>
+                      <th>净收益率</th>
+                      <th>平仓原因</th>
+                    </tr>
+                  </thead>
+                  <tbody id="labTradesBody">
+                    <tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px;">生成策略并点击「运行回测验证」查看组合交易明细</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Subtab 2: Signal Stats -->
+            <div id="labPaneSignals" class="hidden">
+              <div id="labHorizonCards" class="kpi-grid"></div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>触发日</th>
+                      <th>股票</th>
+                      <th>触发收盘</th>
+                      <th>涨跌幅</th>
+                      <th>T+1收益</th>
+                      <th>T+3收益</th>
+                      <th>T+5收益</th>
+                      <th>T+10收益</th>
+                    </tr>
+                  </thead>
+                  <tbody id="labSignalsBody">
+                    <tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px;">暂无信号统计</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- K-LINE MODAL -->
@@ -718,13 +909,17 @@
         const target = btn.dataset.tab;
         const isData = target === "data";
         const isComm = target === "commodities";
-        $("tab-workspace").classList.toggle("hidden", isData || isComm);
+        const isLab = target === "lab";
+        $("tab-workspace").classList.toggle("hidden", isData || isComm || isLab);
         $("tab-data").classList.toggle("hidden", !isData);
         $("tab-commodities").classList.toggle("hidden", !isComm);
+        $("tab-lab").classList.toggle("hidden", !isLab);
         if (isData) {
           refreshDataHub();
         } else if (isComm) {
           refreshCommoditiesHub();
+        } else if (isLab) {
+          refreshLabHub();
         } else {
           const isEval = target === "evaluator";
           $("pane-screener").classList.toggle("hidden", isEval);
@@ -1505,9 +1700,9 @@
       const sig = state.activeSignal;
       const mode = state.klineRangeMode;
       const payload = {
-        strategy_id: state.strategyId,
-        params: state.params,
-        universe: state.universe,
+        strategy_id: sig.strategyIdOverride || state.strategyId,
+        params: sig.paramsOverride || state.params,
+        universe: sig.universeOverride || state.universe,
         adjust: state.klineAdjust,
         period: state.klinePeriod,
         limit: 2500,
@@ -2395,6 +2590,664 @@
       renderDynamicParams();
       syncUniverseInputs();
     }
+
+    // ------------------------------------------------------------------
+    // Strategy Lab (AI 策略工坊)
+    // ------------------------------------------------------------------
+    const labState = {
+      initialized: false,
+      providers: [],
+      dsl: null,
+      analysis: null,
+      dataCheck: null,
+      pyPreview: "",
+      paramOverrides: {},
+      boards: [...ALL_BOARDS],
+      syncTimer: null,
+      syncRunning: false,
+      backtestResult: null,
+      subTab: "portfolio",
+      savedStrategies: [],
+    };
+
+    function getLabUniverse() {
+      return {
+        exclude_suspended: true,
+        exclude_st: $("labExcludeSt").checked,
+        min_listed_days: 0,
+        boards: [...labState.boards],
+        period: "day",
+      };
+    }
+
+    function getLabSymbols() {
+      const txt = ($("labSymbols").value || "").trim();
+      return txt ? txt.split(/[,，\s]+/).map((s) => s.trim()).filter(Boolean) : [];
+    }
+
+    function renderLabBoards() {
+      const box = $("labBoardChips");
+      if (!box) return;
+      box.innerHTML = "";
+      ALL_BOARDS.forEach((b) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "chip" + (labState.boards.includes(b) ? " on" : "");
+        chip.textContent = BOARD_LABELS[b] || b;
+        chip.onclick = () => {
+          const idx = labState.boards.indexOf(b);
+          if (idx >= 0) labState.boards.splice(idx, 1);
+          else labState.boards.push(b);
+          renderLabBoards();
+        };
+        box.appendChild(chip);
+      });
+    }
+
+    function updateLabBacktestBtnState() {
+      const btn = $("btnLabRunBacktest");
+      if (!btn) return;
+      const blocked = !labState.dsl || labState.syncRunning || (labState.dataCheck && labState.dataCheck.status === "unsupported");
+      btn.disabled = !!blocked;
+    }
+
+    async function refreshMainStrategyCatalog() {
+      try {
+        const stData = await apiFetch("/api/strategies");
+        state.strategies = stData.strategies;
+        state.presets = stData.presets;
+        $("strategySelect").innerHTML = stData.strategies.map((s) => `<option value="${s.strategy_id}">${s.display_name}</option>`).join("");
+        renderPresetOptions();
+      } catch (_) {}
+    }
+
+    async function refreshLabHub() {
+      if (!labState.initialized) {
+        labState.initialized = true;
+        renderLabBoards();
+        if (!$("labEndDate").value && state.tradeDates.length) {
+          $("labEndDate").value = state.tradeDates[0];
+          const d = new Date(state.tradeDates[0]);
+          d.setDate(d.getDate() - 180);
+          $("labStartDate").value = d.toISOString().slice(0, 10);
+        }
+      }
+      try {
+        const [provRes, listRes] = await Promise.all([
+          apiFetch("/api/lab/providers"),
+          apiFetch("/api/lab/strategies"),
+        ]);
+        labState.providers = provRes.providers || [];
+        $("labEnableInMain").checked = !!(provRes.config && provRes.config.enable_in_main);
+        const sel = $("labProviderSelect");
+        const prev = sel.value;
+        sel.innerHTML = labState.providers.map((p) => {
+          const tag = p.configured ? "已就绪" : `未配 ${p.api_key_env || "Key"}`;
+          return `<option value="${p.id}">${p.name} [${tag}]</option>`;
+        }).join("");
+        if (prev && labState.providers.some((p) => p.id === prev)) {
+          sel.value = prev;
+        } else {
+          const ready = labState.providers.find((p) => p.configured);
+          if (ready) sel.value = ready.id;
+        }
+        labState.savedStrategies = listRes.strategies || [];
+        renderLabSavedList();
+      } catch (err) {
+        showToast(`策略工坊初始化失败: ${err.message}`);
+      }
+    }
+
+    function renderLabSavedList() {
+      const box = $("labSavedList");
+      if (!labState.savedStrategies.length) {
+        box.innerHTML = `<div style="color:var(--muted);font-size:12px;">暂无已保存的实验策略</div>`;
+        return;
+      }
+      box.innerHTML = labState.savedStrategies.map((it) => {
+        const badge = it.is_promoted
+          ? `<span class="badge" style="background:rgba(16,185,129,0.2);color:#6ee7b7;">已吸收</span>`
+          : `<span class="badge">实验区</span>`;
+        return `
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:9px 10px;">
+            <div class="row-between" style="margin-bottom:4px;">
+              <b style="color:#fff;font-size:12px;">${it.display_name || it.strategy_id}</b>
+              ${badge}
+            </div>
+            <div class="mono" style="font-size:10px;color:var(--muted);margin-bottom:6px;">${it.strategy_id} · ${it.updated_at || ""}</div>
+            <div class="row" style="gap:6px;">
+              <button type="button" class="btn" data-lab-load="${it.strategy_id}" style="flex:1;padding:4px 6px;font-size:11px;">加载</button>
+              <button type="button" class="btn btn-primary" data-lab-promote="${it.strategy_id}" style="flex:1;padding:4px 6px;font-size:11px;">吸收进主模块</button>
+              <button type="button" class="btn" data-lab-del="${it.strategy_id}" style="padding:4px 7px;font-size:11px;color:#f87171;">删</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      box.querySelectorAll("[data-lab-load]").forEach((btn) => {
+        btn.onclick = () => loadSavedLabStrategy(btn.dataset.labLoad);
+      });
+      box.querySelectorAll("[data-lab-promote]").forEach((btn) => {
+        btn.onclick = () => promoteLabStrategy(btn.dataset.labPromote);
+      });
+      box.querySelectorAll("[data-lab-del]").forEach((btn) => {
+        btn.onclick = () => deleteLabStrategy(btn.dataset.labDel);
+      });
+    }
+
+    function collectEditableParamsFromDsl(dsl) {
+      const params = {};
+      if (!dsl || !dsl.root) return [];
+      const items = [];
+      function walk(node) {
+        if (!node) return;
+        if (Array.isArray(node.conditions)) {
+          node.conditions.forEach(walk);
+          return;
+        }
+        [node.left, node.right].forEach((op) => {
+          if (op && op.kind === "constant" && op.param_key) {
+            items.push({
+              key: op.param_key,
+              title: op.param_title || node.label || op.param_key,
+              value: op.value,
+              leafLabel: node.label || "",
+            });
+            params[op.param_key] = op.value;
+          }
+        });
+      }
+      walk(dsl.root);
+      labState.paramOverrides = params;
+      return items;
+    }
+
+    function renderLabDslCard() {
+      const card = $("labDslCard");
+      if (!labState.dsl) {
+        card.classList.add("hidden");
+        return;
+      }
+      card.classList.remove("hidden");
+      const dsl = labState.dsl;
+      $("labDslTitle").textContent = dsl.display_name || dsl.strategy_id;
+      const domains = labState.dataCheck ? (labState.dataCheck.required_domains || []).join("+") : "bars";
+      const lb = labState.dataCheck ? labState.dataCheck.required_lookback_days : 20;
+      $("labDslMeta").textContent = `数据域: ${domains} · 回溯 ${lb} 日`;
+      const bullets = (dsl.explanation || []).map((x) => `<li>${x}</li>`).join("");
+      $("labDslExplain").innerHTML = bullets ? `<ul style="margin:4px 0 0 18px;padding:0;">${bullets}</ul>` : (dsl.description || "");
+
+      const items = collectEditableParamsFromDsl(dsl);
+      const editor = $("labParamEditor");
+      if (!items.length) {
+        editor.innerHTML = `<div style="color:var(--muted);font-size:12px;">该策略为纯结构化条件（无额外数值阈值参数）</div>`;
+      } else {
+        editor.innerHTML = items.map((it) => `
+          <div style="background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px;">
+            <label class="label">${it.title}</label>
+            <input type="number" step="any" data-lab-param="${it.key}" value="${it.value}" />
+          </div>`).join("");
+        editor.querySelectorAll("[data-lab-param]").forEach((inp) => {
+          inp.oninput = (e) => {
+            labState.paramOverrides[e.target.dataset.labParam] = Number(e.target.value);
+          };
+        });
+      }
+
+      $("labPyPreview").textContent = labState.pyPreview || "";
+      if (!$("labSaveId").value || $("labSaveId").value === "lab_draft") {
+        const slug = (dsl.strategy_id && dsl.strategy_id !== "lab_draft")
+          ? dsl.strategy_id
+          : `lab_${Date.now().toString(36).slice(-5)}`;
+        $("labSaveId").value = slug.replace(/[^a-z0-9_]/g, "_").toLowerCase();
+      }
+      $("labSaveName").value = dsl.display_name || "";
+    }
+
+    function renderLabDataCheck(check, syncStatus) {
+      const box = $("labDataCheckBox");
+      if (!check) {
+        box.classList.add("hidden");
+        return;
+      }
+      box.classList.remove("hidden");
+      if (check.status === "ready") {
+        box.style.borderColor = "rgba(16, 185, 129, 0.5)";
+        box.innerHTML = `<div style="color:#6ee7b7;font-weight:700;">✓ 数据充足性检查通过</div><div style="font-size:11px;color:#cbd5e1;margin-top:3px;">${check.summary_message}</div>`;
+      } else if (check.status === "unsupported") {
+        box.style.borderColor = "rgba(244, 63, 94, 0.55)";
+        const rows = (check.unsupported_items || []).map((u) => `
+          <div style="margin-top:6px;padding:6px 8px;background:rgba(244,63,94,0.08);border-radius:6px;">
+            <div style="color:#fda4af;font-weight:600;">缺失字段: ${u.label}</div>
+            <div style="font-size:11px;color:var(--muted);">触发语句: 「${u.matched_text}」 · 建议数据源: ${u.suggested_source}</div>
+          </div>`).join("");
+        const dropBtn = check.cleaned_prompt
+          ? `<button type="button" id="btnLabDropUnsupported" class="btn btn-amber" style="margin-top:10px;">去掉不支持条件后重新生成</button>`
+          : `<div style="margin-top:8px;font-size:11px;color:#fcd34d;">去掉上述条件后未剩余有效选股条件，请重新输入描述。</div>`;
+        box.innerHTML = `<div style="color:#fda4af;font-weight:700;">! 存在当前本地暂不支持的数据条件</div>${rows}${dropBtn}`;
+        const btnDrop = $("btnLabDropUnsupported");
+        if (btnDrop) {
+          btnDrop.onclick = () => runLabGenerate(check.cleaned_prompt, true);
+        }
+      } else {
+        box.style.borderColor = "rgba(245, 158, 11, 0.55)";
+        const tasksHtml = (check.missing_sync_tasks || []).map((t) =>
+          `<div style="font-size:11px;color:#fde68a;margin-top:3px;">• ${t.title} (${t.start_date} ~ ${t.end_date}, 预计 ${t.estimated_seconds}s)</div>`
+        ).join("");
+        const pct = syncStatus && syncStatus.total > 0
+          ? Math.min(100, Math.round((syncStatus.completed / syncStatus.total) * 100))
+          : 0;
+        const syncMsg = syncStatus ? syncStatus.message : "准备自动触发按需同步...";
+        box.innerHTML = `
+          <div class="row-between">
+            <b style="color:#fcd34d;">⚡ 需要补充可同步数据（已自动按当前回测池同步）</b>
+            ${labState.syncRunning ? `<button type="button" id="btnLabStopSync" class="btn" style="padding:4px 9px;font-size:11px;color:#fca5a5;">取消同步</button>` : `<button type="button" id="btnLabRetrySync" class="btn btn-amber" style="padding:4px 9px;font-size:11px;">重新同步</button>`}
+          </div>
+          ${tasksHtml}
+          <div style="font-size:11px;color:#cbd5e1;margin-top:8px;">${syncMsg} (${pct}%)</div>
+          <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>`;
+        const stopBtn = $("btnLabStopSync");
+        if (stopBtn) stopBtn.onclick = stopLabSync;
+        const retryBtn = $("btnLabRetrySync");
+        if (retryBtn) retryBtn.onclick = () => startLabAutoSync(check.missing_sync_tasks || []);
+      }
+      updateLabBacktestBtnState();
+    }
+
+    async function startLabAutoSync(tasks) {
+      if (!tasks || !tasks.length) return;
+      if (labState.syncTimer) clearInterval(labState.syncTimer);
+      labState.syncRunning = true;
+      updateLabBacktestBtnState();
+      try {
+        const initSt = await apiFetch("/api/lab/sync/start", {
+          method: "POST",
+          body: JSON.stringify({ tasks }),
+        });
+        renderLabDataCheck(labState.dataCheck, initSt);
+        labState.syncTimer = setInterval(async () => {
+          try {
+            const st = await apiFetch("/api/lab/sync/status");
+            renderLabDataCheck(labState.dataCheck, st);
+            if (!st.running) {
+              clearInterval(labState.syncTimer);
+              labState.syncTimer = null;
+              labState.syncRunning = false;
+              const recheck = await apiFetch("/api/lab/check-data", {
+                method: "POST",
+                body: JSON.stringify({
+                  dsl: labState.dsl,
+                  universe: getLabUniverse(),
+                  symbols: getLabSymbols(),
+                  start_date: $("labStartDate").value || null,
+                  end_date: $("labEndDate").value || null,
+                  benchmark_symbol: $("labBenchmark").value,
+                }),
+              });
+              labState.dataCheck = recheck;
+              renderLabDataCheck(recheck, st);
+              updateLabBacktestBtnState();
+              if (recheck.ready) showToast("缺失数据已同步完成，可直接回测");
+            }
+          } catch (_) {
+            clearInterval(labState.syncTimer);
+            labState.syncTimer = null;
+            labState.syncRunning = false;
+            updateLabBacktestBtnState();
+          }
+        }, 700);
+      } catch (err) {
+        labState.syncRunning = false;
+        updateLabBacktestBtnState();
+        showToast(`自动同步启动失败: ${err.message}`);
+      }
+    }
+
+    async function stopLabSync() {
+      try {
+        await apiFetch("/api/lab/sync/stop", { method: "POST" });
+      } catch (_) {}
+    }
+
+    async function runLabGenerate(overridePrompt, ignoreUnsupported = false) {
+      const promptText = (overridePrompt !== undefined ? overridePrompt : $("labPromptInput").value).trim();
+      if (!promptText) {
+        showToast("请输入自然语言选股策略描述");
+        return;
+      }
+      if (overridePrompt !== undefined) $("labPromptInput").value = promptText;
+      const btn = $("btnLabGenerate");
+      btn.disabled = true;
+      btn.textContent = "生成中...";
+      try {
+        const res = await apiFetch("/api/lab/generate", {
+          method: "POST",
+          body: JSON.stringify({
+            prompt: promptText,
+            provider_id: $("labProviderSelect").value || "rule_local",
+            ignore_unsupported: ignoreUnsupported,
+            universe: getLabUniverse(),
+            symbols: getLabSymbols(),
+            start_date: $("labStartDate").value || null,
+            end_date: $("labEndDate").value || null,
+            benchmark_symbol: $("labBenchmark").value,
+          }),
+        });
+        labState.analysis = res.analysis;
+        labState.dsl = res.dsl;
+        labState.pyPreview = res.py_preview || "";
+        labState.dataCheck = res.data_check;
+        renderLabDslCard();
+        renderLabDataCheck(res.data_check, null);
+        if (res.data_check && res.data_check.status === "sync_required" && (res.data_check.missing_sync_tasks || []).length) {
+          await startLabAutoSync(res.data_check.missing_sync_tasks);
+        }
+      } catch (err) {
+        showToast(`生成失败: ${err.message}`);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "生成策略";
+        updateLabBacktestBtnState();
+      }
+    }
+
+    function renderLabEquitySvg(curve) {
+      const host = $("labEquityChart");
+      if (!curve || curve.length < 2) {
+        host.innerHTML = `<div style="color:var(--muted);text-align:center;padding:60px 0;">暂无足够净值曲线点</div>`;
+        return;
+      }
+      const W = 860, H = 250, padL = 48, padR = 16, padT = 16, padB = 26;
+      const navH = 155, ddTop = 182, ddH = 44;
+      const vals = curve.map((p) => p.strategy_nav);
+      curve.forEach((p) => { if (p.benchmark_nav != null) vals.push(p.benchmark_nav); });
+      const minV = Math.min(...vals) * 0.99;
+      const maxV = Math.max(...vals) * 1.01;
+      const spanV = Math.max(0.01, maxV - minV);
+      const xOf = (i) => padL + (i / (curve.length - 1)) * (W - padL - padR);
+      const yOf = (v) => padT + (1 - (v - minV) / spanV) * navH;
+
+      const stratPts = curve.map((p, i) => `${xOf(i).toFixed(1)},${yOf(p.strategy_nav).toFixed(1)}`).join(" ");
+      const benchPts = curve
+        .map((p, i) => p.benchmark_nav != null ? `${xOf(i).toFixed(1)},${yOf(p.benchmark_nav).toFixed(1)}` : null)
+        .filter(Boolean)
+        .join(" ");
+
+      const minDd = Math.min(-1, ...curve.map((p) => p.drawdown_pct || 0));
+      const ddPts = [
+        `${xOf(0).toFixed(1)},${ddTop}`,
+        ...curve.map((p, i) => {
+          const ratio = Math.min(1, Math.abs(p.drawdown_pct || 0) / Math.abs(minDd));
+          return `${xOf(i).toFixed(1)},${(ddTop + ratio * ddH).toFixed(1)}`;
+        }),
+        `${xOf(curve.length - 1).toFixed(1)},${ddTop}`,
+      ].join(" ");
+
+      host.innerHTML = `
+        <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;">
+          <line x1="${padL}" y1="${yOf(1.0).toFixed(1)}" x2="${W - padR}" y2="${yOf(1.0).toFixed(1)}" stroke="#334155" stroke-dasharray="4 4" />
+          <text x="4" y="${padT + 10}" fill="#94a3b8" font-size="10">${maxV.toFixed(2)}</text>
+          <text x="4" y="${padT + navH}" fill="#94a3b8" font-size="10">${minV.toFixed(2)}</text>
+          ${benchPts ? `<polyline fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="5 3" points="${benchPts}" />` : ""}
+          <polyline fill="none" stroke="#ef4444" stroke-width="2.2" points="${stratPts}" />
+          <polygon fill="rgba(34, 197, 94, 0.25)" stroke="#22c55e" stroke-width="1" points="${ddPts}" />
+          <text x="4" y="${ddTop + ddH}" fill="#22c55e" font-size="10">${minDd.toFixed(1)}%</text>
+          <text x="${padL}" y="${H - 4}" fill="#94a3b8" font-size="10">${curve[0].trade_date}</text>
+          <text x="${W - padR - 64}" y="${H - 4}" fill="#94a3b8" font-size="10">${curve[curve.length - 1].trade_date}</text>
+        </svg>`;
+    }
+
+    function renderLabBacktestResult(res) {
+      labState.backtestResult = res;
+      const pf = res.portfolio;
+      const m = pf.metrics;
+      const retCls = (v) => (v == null ? "" : v >= 0 ? "up" : "down");
+      const fmtPct = (v) => (v == null ? "-" : `${v >= 0 ? "+" : ""}${v}%`);
+      $("labBtMetrics").innerHTML = [
+        { k: "策略总收益", v: fmtPct(m.total_return_pct), cls: retCls(m.total_return_pct) },
+        { k: "年化收益", v: fmtPct(m.annual_return_pct), cls: retCls(m.annual_return_pct) },
+        { k: `基准收益 (${pf.benchmark_symbol})`, v: fmtPct(m.benchmark_return_pct), cls: retCls(m.benchmark_return_pct) },
+        { k: "相对超额收益", v: fmtPct(m.excess_return_pct), cls: retCls(m.excess_return_pct) },
+        { k: "最大回撤", v: `-${m.max_drawdown_pct}%`, cls: "down" },
+        { k: "夏普比率", v: `${m.sharpe_ratio}`, cls: "" },
+        { k: "交易胜率 / 盈亏比", v: `${m.win_rate_pct}% / ${m.profit_loss_ratio}`, cls: "" },
+        { k: "成交笔数 / 跳过涨停停牌", v: `${m.trade_count} / ${m.skipped_limit_or_suspend}`, cls: "" },
+      ].map((it) => `
+        <div class="card" style="background:var(--bg);padding:11px 13px;">
+          <div style="font-size:11px;color:var(--muted);">${it.k}</div>
+          <div class="mono ${it.cls}" style="font-size:17px;font-weight:700;margin-top:4px;">${it.v}</div>
+        </div>`).join("");
+
+      renderLabEquitySvg(pf.equity_curve);
+
+      const trades = pf.trades || [];
+      const tbody = $("labTradesBody");
+      if (!trades.length) {
+        tbody.innerHTML = `<tr><td colspan="9" style="text-align:center;color:var(--muted);padding:24px;">区间内无成交记录</td></tr>`;
+      } else {
+        tbody.innerHTML = "";
+        trades.forEach((t) => {
+          const tr = document.createElement("tr");
+          const cls = t.return_pct >= 0 ? "up" : "down";
+          tr.innerHTML = `
+            <td><b>${t.name}</b> <span class="mono" style="color:var(--muted);font-size:11px;">${t.code}</span></td>
+            <td class="mono">${t.signal_date}</td>
+            <td class="mono">${t.entry_date}</td>
+            <td class="mono">${t.entry_price.toFixed(2)}</td>
+            <td class="mono">${t.exit_date}</td>
+            <td class="mono">${t.exit_price.toFixed(2)}</td>
+            <td class="mono">${t.hold_days} 天</td>
+            <td class="mono ${cls}">${t.return_pct >= 0 ? "+" : ""}${t.return_pct}%</td>
+            <td><span class="badge">${t.exit_reason}</span></td>`;
+          tr.onclick = () => openKlineModal({
+            symbol: t.symbol,
+            name: t.name,
+            anchorDate: t.signal_date,
+            triggerDate: t.signal_date,
+            offsetDays: 0,
+            volumeRatio: 0,
+            matchedRule: labState.dsl?.display_name || "实验策略",
+            centerDate: t.signal_date,
+            strategyIdOverride: res.kline_strategy_id || "_lab_draft",
+            paramsOverride: {},
+            universeOverride: getLabUniverse(),
+          });
+          tbody.appendChild(tr);
+        });
+      }
+
+      // Signal stats pane
+      const ev = res.signal_eval;
+      $("labHorizonCards").innerHTML = (ev.horizon_stats || []).map((st) => `
+        <div class="card" style="background:var(--bg);padding:11px 13px;">
+          <div style="font-size:11px;color:var(--muted);">${st.horizon} 胜率 (样本 ${st.sample_count})</div>
+          <div class="mono ${st.avg_return >= 0 ? "up" : "down"}" style="font-size:17px;font-weight:700;margin-top:4px;">${st.win_rate}% · 均 ${st.avg_return >= 0 ? "+" : ""}${st.avg_return}%</div>
+        </div>`).join("");
+
+      const sigBody = $("labSignalsBody");
+      const recents = ev.recent_signals || [];
+      if (!recents.length) {
+        sigBody.innerHTML = `<tr><td colspan="8" style="text-align:center;color:var(--muted);padding:24px;">区间内无命中信号</td></tr>`;
+      } else {
+        sigBody.innerHTML = "";
+        const fmtFwd = (v) => v == null ? "-" : `<span class="mono ${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${v}%</span>`;
+        recents.forEach((s) => {
+          const tr = document.createElement("tr");
+          tr.innerHTML = `
+            <td class="mono">${s.trade_date}</td>
+            <td><b>${s.name}</b> <span class="mono" style="color:var(--muted);font-size:11px;">${s.code}</span></td>
+            <td class="mono">${s.close.toFixed(2)}</td>
+            <td class="mono ${s.pct_chg >= 0 ? "up" : "down"}">${s.pct_chg >= 0 ? "+" : ""}${s.pct_chg}%</td>
+            <td>${fmtFwd(s.fwd_ret_1)}</td>
+            <td>${fmtFwd(s.fwd_ret_3)}</td>
+            <td>${fmtFwd(s.fwd_ret_5)}</td>
+            <td>${fmtFwd(s.fwd_ret_10)}</td>`;
+          tr.onclick = () => openKlineModal({
+            symbol: s.symbol,
+            name: s.name,
+            anchorDate: s.anchor_date || s.trade_date,
+            triggerDate: s.trade_date,
+            offsetDays: s.offset_days || 0,
+            volumeRatio: s.volume_ratio || 0,
+            matchedRule: s.matched_rule || labState.dsl?.display_name || "实验策略",
+            centerDate: s.trade_date,
+            strategyIdOverride: res.kline_strategy_id || "_lab_draft",
+            paramsOverride: {},
+            universeOverride: getLabUniverse(),
+          });
+          sigBody.appendChild(tr);
+        });
+      }
+    }
+
+    async function runLabBacktest() {
+      if (!labState.dsl) return;
+      const btn = $("btnLabRunBacktest");
+      btn.disabled = true;
+      btn.textContent = "回测中...";
+      try {
+        const res = await apiFetch("/api/lab/backtest", {
+          method: "POST",
+          body: JSON.stringify({
+            dsl: labState.dsl,
+            param_overrides: labState.paramOverrides,
+            universe: getLabUniverse(),
+            symbols: getLabSymbols(),
+            start_date: $("labStartDate").value || null,
+            end_date: $("labEndDate").value || null,
+            backtest_config: {
+              hold_days: Number($("labHoldDays").value) || 5,
+              take_profit_pct: Number($("labTakeProfit").value) || null,
+              stop_loss_pct: Number($("labStopLoss").value) || null,
+              max_positions: Number($("labMaxPos").value) || 10,
+              commission_rate: Number($("labCommission").value) || 0,
+              stamp_duty_rate: Number($("labStampDuty").value) || 0,
+              slippage_rate: Number($("labSlippage").value) || 0,
+              benchmark_symbol: $("labBenchmark").value || "000300.SH",
+            },
+          }),
+        });
+        renderLabBacktestResult(res);
+        showToast(`回测完成：信号 ${res.signal_eval.total_signals} 次，交易 ${res.portfolio.metrics.trade_count} 笔`);
+      } catch (err) {
+        showToast(`回测失败: ${err.message}`);
+      } finally {
+        btn.textContent = "运行回测验证";
+        updateLabBacktestBtnState();
+      }
+    }
+
+    async function saveLabStrategy() {
+      if (!labState.dsl) return;
+      const sid = ($("labSaveId").value || "").trim();
+      const sname = ($("labSaveName").value || "").trim();
+      if (!sid) {
+        showToast("请填写策略 ID（小写字母开头）");
+        return;
+      }
+      try {
+        const saved = await apiFetch(`/api/lab/strategies/${encodeURIComponent(sid)}`, {
+          method: "PUT",
+          body: JSON.stringify({
+            dsl: labState.dsl,
+            display_name: sname || labState.dsl.display_name,
+            param_overrides: labState.paramOverrides,
+          }),
+        });
+        labState.dsl = saved.dsl;
+        labState.pyPreview = saved.py_code || "";
+        $("labPyPreview").textContent = labState.pyPreview;
+        await refreshLabHub();
+        await refreshMainStrategyCatalog();
+        showToast(`已保存至 lab_strategies/${sid}.py & .json`);
+      } catch (err) {
+        showToast(`保存失败: ${err.message}`);
+      }
+    }
+
+    async function loadSavedLabStrategy(sid) {
+      try {
+        const res = await apiFetch(`/api/lab/strategies/${encodeURIComponent(sid)}`);
+        labState.dsl = res.dsl;
+        labState.pyPreview = res.py_code || "";
+        $("labSaveId").value = res.strategy_id;
+        $("labSaveName").value = res.display_name || "";
+        $("labPromptInput").value = res.description || "";
+        const check = await apiFetch("/api/lab/check-data", {
+          method: "POST",
+          body: JSON.stringify({
+            dsl: res.dsl,
+            universe: getLabUniverse(),
+            symbols: getLabSymbols(),
+            start_date: $("labStartDate").value || null,
+            end_date: $("labEndDate").value || null,
+            benchmark_symbol: $("labBenchmark").value,
+          }),
+        });
+        labState.dataCheck = check;
+        renderLabDslCard();
+        renderLabDataCheck(check, null);
+        if (check.status === "sync_required" && (check.missing_sync_tasks || []).length) {
+          await startLabAutoSync(check.missing_sync_tasks);
+        }
+        showToast(`已加载实验策略「${res.display_name}」`);
+      } catch (err) {
+        showToast(`加载失败: ${err.message}`);
+      }
+    }
+
+    async function promoteLabStrategy(sid) {
+      try {
+        const res = await apiFetch(`/api/lab/strategies/${encodeURIComponent(sid)}/promote`, { method: "POST" });
+        labState.savedStrategies = res.strategies || [];
+        renderLabSavedList();
+        await refreshMainStrategyCatalog();
+        showToast(`已将「${sid}」吸收进主模块 strategies/，选股与回测页已立即可用`);
+      } catch (err) {
+        showToast(`吸收失败: ${err.message}`);
+      }
+    }
+
+    async function deleteLabStrategy(sid) {
+      try {
+        const res = await apiFetch(`/api/lab/strategies/${encodeURIComponent(sid)}`, { method: "DELETE" });
+        labState.savedStrategies = res.strategies || [];
+        renderLabSavedList();
+        await refreshMainStrategyCatalog();
+        showToast(`已删除实验策略「${sid}」`);
+      } catch (err) {
+        showToast(`删除失败: ${err.message}`);
+      }
+    }
+
+    document.querySelectorAll(".lab-preset-prompt").forEach((chip) => {
+      chip.onclick = () => { $("labPromptInput").value = chip.dataset.prompt || ""; };
+    });
+    document.querySelectorAll("[data-lab-subtab]").forEach((btn) => {
+      btn.onclick = () => {
+        document.querySelectorAll("[data-lab-subtab]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        const isPf = btn.dataset.labSubtab === "portfolio";
+        $("labPanePortfolio").classList.toggle("hidden", !isPf);
+        $("labPaneSignals").classList.toggle("hidden", isPf);
+      };
+    });
+    $("btnLabGenerate").onclick = () => runLabGenerate(undefined, false);
+    $("btnLabToggleCode").onclick = () => $("labPyPreview").classList.toggle("hidden");
+    $("btnLabRunBacktest").onclick = runLabBacktest;
+    $("btnLabSave").onclick = saveLabStrategy;
+    $("btnLabRefreshList").onclick = refreshLabHub;
+    $("labEnableInMain").onchange = async (e) => {
+      try {
+        await apiFetch("/api/lab/config", {
+          method: "PUT",
+          body: JSON.stringify({ enable_in_main: !!e.target.checked }),
+        });
+        await refreshMainStrategyCatalog();
+        showToast(e.target.checked ? "已在主模块启用实验策略" : "已关闭主模块实验策略挂载");
+      } catch (err) {
+        showToast(`配置更新失败: ${err.message}`);
+      }
+    };
 
     async function bootstrap() {
       const [stData, syncSt] = await Promise.all([

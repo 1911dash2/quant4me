@@ -167,6 +167,211 @@ def _fetch_daily_bars_sync(
             bs.logout()
 
 
+_INDEX_NAMES: dict[str, str] = {
+    "000300.SH": "沪深300",
+    "000905.SH": "中证500",
+    "000001.SH": "上证指数",
+    "399006.SZ": "创业板指",
+}
+
+
+def _safe_float(val: Any) -> float | None:
+    if val is None:
+        return None
+    s = str(val).strip()
+    if not s or s.lower() in {"nan", "none", "null"}:
+        return None
+    try:
+        num = float(s)
+    except ValueError:
+        return None
+    return num
+
+
+def _fetch_valuation_bars_sync(
+    symbol: str,
+    start_date: dt.date,
+    end_date: dt.date,
+) -> pl.DataFrame:
+    norm = normalize_symbol(symbol)
+    if norm.endswith(".BJ") or norm.startswith("999"):
+        return pl.DataFrame()
+    bs_code = _to_bs_code(norm)
+    with _BS_LOCK:
+        lg = bs.login()
+        if lg.error_code != "0":
+            raise RuntimeError(f"baostock login failed: {lg.error_msg}")
+        try:
+            rs = bs.query_history_k_data_plus(
+                bs_code,
+                "date,close,peTTM,pbMRQ,psTTM,pcfNcfTTM",
+                start_date=start_date.isoformat(),
+                end_date=end_date.isoformat(),
+                frequency="d",
+                adjustflag="3",
+            )
+            if rs.error_code != "0":
+                return pl.DataFrame()
+            daily_rows: list[dict[str, Any]] = []
+            while rs.next():
+                row = rs.get_row_data()
+                if not row or not row[0]:
+                    continue
+                close_v = _safe_float(row[1])
+                if close_v is None or close_v <= 0:
+                    continue
+                daily_rows.append(
+                    {
+                        "symbol": norm,
+                        "trade_date": dt.date.fromisoformat(row[0]),
+                        "_close": close_v,
+                        "pe_ttm": _safe_float(row[2]),
+                        "pb_mrq": _safe_float(row[3]),
+                        "ps_ttm": _safe_float(row[4]),
+                        "pcf_ttm": _safe_float(row[5]),
+                    }
+                )
+            if not daily_rows:
+                return pl.DataFrame()
+
+            share_rows: list[dict[str, Any]] = []
+            for y in range(start_date.year - 1, end_date.year + 1):
+                for q in (1, 2, 3, 4):
+                    approx_q_end = dt.date(y, q * 3, 28)
+                    if approx_q_end > end_date + dt.timedelta(days=120):
+                        continue
+                    rs_p = bs.query_profit_data(code=bs_code, year=y, quarter=q)
+                    if rs_p.error_code != "0":
+                        continue
+                    fields = list(rs_p.fields or [])
+                    idx_pub = fields.index("pubDate") if "pubDate" in fields else -1
+                    idx_stat = fields.index("statDate") if "statDate" in fields else -1
+                    idx_tot = fields.index("totalShare") if "totalShare" in fields else -1
+                    idx_liq = fields.index("liqaShare") if "liqaShare" in fields else -1
+                    while rs_p.next():
+                        prow = rs_p.get_row_data()
+                        pub_str = prow[idx_pub] if idx_pub >= 0 and idx_pub < len(prow) else ""
+                        stat_str = prow[idx_stat] if idx_stat >= 0 and idx_stat < len(prow) else ""
+                        eff_str = (pub_str or stat_str or "").strip()
+                        if not eff_str:
+                            continue
+                        try:
+                            eff_dt = dt.date.fromisoformat(eff_str[:10])
+                        except ValueError:
+                            continue
+                        tot_sh = _safe_float(prow[idx_tot]) if idx_tot >= 0 else None
+                        liq_sh = _safe_float(prow[idx_liq]) if idx_liq >= 0 else None
+                        if tot_sh is None and liq_sh is None:
+                            continue
+                        share_rows.append(
+                            {
+                                "symbol": norm,
+                                "eff_date": eff_dt,
+                                "total_share": tot_sh,
+                                "liqa_share": liq_sh,
+                            }
+                        )
+
+            daily_df = pl.DataFrame(daily_rows).sort("trade_date")
+            if share_rows:
+                shares_df = (
+                    pl.DataFrame(share_rows)
+                    .unique(subset=["symbol", "eff_date"], keep="last")
+                    .sort("eff_date")
+                )
+                joined = daily_df.join_asof(
+                    shares_df,
+                    left_on="trade_date",
+                    right_on="eff_date",
+                    by="symbol",
+                    strategy="backward",
+                )
+                joined = joined.with_columns(
+                    pl.when(pl.col("total_share").is_not_null())
+                    .then((pl.col("_close") * pl.col("total_share") / 1e8).round(4))
+                    .otherwise(None)
+                    .cast(pl.Float64)
+                    .alias("total_mv"),
+                    pl.when(pl.col("liqa_share").is_not_null())
+                    .then((pl.col("_close") * pl.col("liqa_share") / 1e8).round(4))
+                    .otherwise(None)
+                    .cast(pl.Float64)
+                    .alias("circ_mv"),
+                )
+            else:
+                joined = daily_df.with_columns(
+                    pl.lit(None).cast(pl.Float64).alias("total_mv"),
+                    pl.lit(None).cast(pl.Float64).alias("circ_mv"),
+                )
+
+            return joined.select(
+                [
+                    "symbol",
+                    "trade_date",
+                    "pe_ttm",
+                    "pb_mrq",
+                    "ps_ttm",
+                    "pcf_ttm",
+                    "total_mv",
+                    "circ_mv",
+                    pl.lit("baostock").cast(pl.Utf8).alias("source"),
+                ]
+            )
+        finally:
+            bs.logout()
+
+
+def _fetch_index_bars_sync(
+    index_symbol: str,
+    start_date: dt.date,
+    end_date: dt.date,
+) -> pl.DataFrame:
+    norm = normalize_symbol(index_symbol)
+    bs_code = _to_bs_code(norm)
+    idx_name = _INDEX_NAMES.get(norm, norm)
+    with _BS_LOCK:
+        lg = bs.login()
+        if lg.error_code != "0":
+            raise RuntimeError(f"baostock login failed: {lg.error_msg}")
+        try:
+            rs = bs.query_history_k_data_plus(
+                bs_code,
+                "date,open,high,low,close,volume,amount,pctChg",
+                start_date=start_date.isoformat(),
+                end_date=end_date.isoformat(),
+                frequency="d",
+                adjustflag="3",
+            )
+            if rs.error_code != "0":
+                return pl.DataFrame()
+            parsed: list[dict[str, Any]] = []
+            while rs.next():
+                row = rs.get_row_data()
+                if not row or not row[0]:
+                    continue
+                close_v = _safe_float(row[4])
+                if close_v is None or close_v <= 0:
+                    continue
+                parsed.append(
+                    {
+                        "symbol": norm,
+                        "name": idx_name,
+                        "trade_date": dt.date.fromisoformat(row[0]),
+                        "open": _safe_float(row[1]) or close_v,
+                        "high": _safe_float(row[2]) or close_v,
+                        "low": _safe_float(row[3]) or close_v,
+                        "close": close_v,
+                        "volume": _safe_float(row[5]) or 0.0,
+                        "amount": _safe_float(row[6]) or 0.0,
+                        "pct_chg": _safe_float(row[7]) or 0.0,
+                        "source": "baostock",
+                    }
+                )
+            return pl.DataFrame(parsed) if parsed else pl.DataFrame()
+        finally:
+            bs.logout()
+
+
 class BaoStockProvider(DataProvider):
     """BaoStock provider acting as stable historical & metadata fallback."""
 
@@ -183,5 +388,27 @@ class BaoStockProvider(DataProvider):
     ) -> pl.DataFrame:
         return await asyncio.wait_for(
             asyncio.to_thread(_fetch_daily_bars_sync, symbol, start_date, end_date),
+            timeout=20.0,
+        )
+
+    async def fetch_valuation_bars(
+        self,
+        symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> pl.DataFrame:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_fetch_valuation_bars_sync, symbol, start_date, end_date),
+            timeout=35.0,
+        )
+
+    async def fetch_index_bars(
+        self,
+        index_symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> pl.DataFrame:
+        return await asyncio.wait_for(
+            asyncio.to_thread(_fetch_index_bars_sync, index_symbol, start_date, end_date),
             timeout=20.0,
         )

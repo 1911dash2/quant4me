@@ -19,6 +19,7 @@ from quant4me.core.models import (
 )
 from quant4me.core.resample import resample_stock_bars_df
 from quant4me.storage.repository import MarketRepository
+from quant4me.strategies.base import BaseStrategy
 from quant4me.strategies.registry import get_strategy_cls
 
 HORIZONS = (1, 3, 5, 10)
@@ -91,11 +92,12 @@ class SignalEvaluator:
         symbols: list[str] | None = None,
         limit: int = 500,
         period: KlinePeriod | None = None,
+        strategy_cls: type[BaseStrategy] | None = None,
     ) -> EvaluateResponse:
         t0 = time.perf_counter()
-        strategy_cls = get_strategy_cls(strategy_id)
-        strategy = strategy_cls()
-        params = strategy_cls.ParamModel.model_validate(params_dict or {})
+        eff_cls = strategy_cls or get_strategy_cls(strategy_id)
+        strategy = eff_cls()
+        params = eff_cls.ParamModel.model_validate(params_dict or {})
         eff_period: KlinePeriod = period or universe_config.period or "day"
 
         norm_syms = (
@@ -114,7 +116,7 @@ class SignalEvaluator:
         if bars_df.is_empty():
             return EvaluateResponse(
                 strategy_id=strategy_id,
-                strategy_name=strategy_cls.display_name,
+                strategy_name=eff_cls.display_name,
                 start_date=start_date or "",
                 end_date=end_date or "",
                 period=eff_period,
@@ -150,7 +152,7 @@ class SignalEvaluator:
         if signals_df.is_empty():
             return EvaluateResponse(
                 strategy_id=strategy_id,
-                strategy_name=strategy_cls.display_name,
+                strategy_name=eff_cls.display_name,
                 start_date=eff_start.isoformat(),
                 end_date=eff_end.isoformat(),
                 period=eff_period,
@@ -230,7 +232,7 @@ class SignalEvaluator:
 
         return EvaluateResponse(
             strategy_id=strategy_id,
-            strategy_name=strategy_cls.display_name,
+            strategy_name=eff_cls.display_name,
             start_date=eff_start.isoformat(),
             end_date=eff_end.isoformat(),
             period=eff_period,
@@ -253,12 +255,13 @@ class SignalEvaluator:
         limit: int = 2500,
         adjust: str = "none",
         period: KlinePeriod | None = None,
+        strategy_cls: type[BaseStrategy] | None = None,
     ) -> dict[str, Any]:
         """Return K-line bars and ALL strategy signals within the visible date interval."""
         norm = normalize_symbol(symbol)
-        strategy_cls = get_strategy_cls(strategy_id)
-        strategy = strategy_cls()
-        params = strategy_cls.ParamModel.model_validate(params_dict or {})
+        eff_cls = strategy_cls or get_strategy_cls(strategy_id)
+        strategy = eff_cls()
+        params = eff_cls.ParamModel.model_validate(params_dict or {})
         eff_period: KlinePeriod = period or (universe_dict or {}).get("period") or "day"
 
         kline = self.repo.get_stock_kline(
@@ -274,7 +277,7 @@ class SignalEvaluator:
             return {
                 **kline,
                 "strategy_id": strategy_id,
-                "strategy_name": strategy_cls.display_name,
+                "strategy_name": eff_cls.display_name,
                 "start_date": start_date or "",
                 "end_date": end_date or "",
                 "signal_count": 0,
@@ -325,7 +328,7 @@ class SignalEvaluator:
         return {
             **kline,
             "strategy_id": strategy_id,
-            "strategy_name": strategy_cls.display_name,
+            "strategy_name": eff_cls.display_name,
             "start_date": vis_start.isoformat(),
             "end_date": vis_end.isoformat(),
             "signal_count": len(signals),

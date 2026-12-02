@@ -196,3 +196,4 @@ def test_limit_up_surge_hits_on_t_plus_3():
 2. **分组滚动必须先排序**：所有 `.over("symbol")` 的 `shift` / `rolling_mean` 之前，务必先执行 `.sort(["symbol", "trade_date"])`。
 3. **除零与停牌保护**：使用 `pl.when(denom > 0).then(...).otherwise(None)` 处理分母；若不调用 `evaluate_anchor_followup` 而自写窗口逻辑，必须显式过滤停牌零量行。
 4. **先单测再全历史评估**：新策略写完后先跑 `.venv/bin/pytest -v`，再用 `.venv/bin/quant4me evaluate --preset <name>` 检查信号数量是否过稀或过密、胜率是否受个别极端值影响。
+5. **策略工坊实验与吸收**：通过 Web「策略工坊」或 `quant4me lab generate` 产出的策略会保存为 `lab_strategies/<id>.json` 与独立 `<id>.py`；回测验证有效后，可在页面点击「吸收进主模块」或执行 `quant4me lab promote <id>` 将其合入 `src/quant4me/strategies/`。

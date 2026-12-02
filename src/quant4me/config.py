@@ -32,9 +32,16 @@ class SyncSettings(BaseModel):
     )
 
 
+class LabSettings(BaseModel):
+    lab_dir: str = "lab_strategies"
+    enable_in_main: bool = False
+    llm_config_path: str = "configs/llm.yaml"
+
+
 class AppSettings(BaseModel):
     storage: StorageSettings = Field(default_factory=StorageSettings)
     sync: SyncSettings = Field(default_factory=SyncSettings)
+    lab: LabSettings = Field(default_factory=LabSettings)
     configs_dir: str = "configs"
 
 
@@ -58,12 +65,34 @@ def load_settings(project_root: Path | None = None) -> AppSettings:
     if env_conc.isdigit() and int(env_conc) > 0:
         settings.sync.concurrency = int(env_conc)
 
+    env_lab_main = os.environ.get("QUANT4ME_LAB_ENABLE_IN_MAIN", "").strip().lower()
+    if env_lab_main in {"1", "true", "yes", "on"}:
+        settings.lab.enable_in_main = True
+    elif env_lab_main in {"0", "false", "no", "off"}:
+        settings.lab.enable_in_main = False
+
     return settings
 
 
 def resolve_data_dir(settings: AppSettings, project_root: Path | None = None) -> Path:
     root = project_root or get_project_root()
     p = Path(settings.storage.data_dir)
+    if p.is_absolute():
+        return p
+    return (root / p).resolve()
+
+
+def resolve_lab_dir(settings: AppSettings, project_root: Path | None = None) -> Path:
+    root = project_root or get_project_root()
+    p = Path(settings.lab.lab_dir)
+    if p.is_absolute():
+        return p
+    return (root / p).resolve()
+
+
+def resolve_llm_config_path(settings: AppSettings, project_root: Path | None = None) -> Path:
+    root = project_root or get_project_root()
+    p = Path(settings.lab.llm_config_path)
     if p.is_absolute():
         return p
     return (root / p).resolve()

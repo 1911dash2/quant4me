@@ -189,15 +189,25 @@ quant4me/
 │   ├── factors/
 │   │   ├── volume.py               # 均量线、量比算子
 │   │   ├── price.py                # 价格均线、振幅算子
+│   │   ├── technical.py            # MA/EMA/MACD/KDJ/RSI/BOLL/交叉与时序窗口算子（零未来函数）
+│   │   ├── valuation.py            # join_asof 时点对齐估值因子算子
 │   │   └── window.py               # 通用 AnchorFollowup (T 锚点 + T+k 窗口) 算子
 │   ├── strategies/
 │   │   ├── base.py                 # BaseStrategy 抽象基类 & Schema 导出
-│   │   ├── registry.py             # 基于 pkgutil 的策略自动发现注册表 & DuckDB 预设读写
+│   │   ├── registry.py             # 基于 pkgutil 的策略自动发现注册表、热刷新与实验区挂载开关
 │   │   ├── volume_surge.py         # 多窗口倍量选股策略插件
 │   │   └── shrink_surge.py         # 缩量锚点 + 倍量突破策略插件
+│   ├── strategy_lab/               # AI 策略工坊实验模块（位于 strategies 同层）
+│   │   ├── dsl.py                  # 结构化指标目录、不可支持字段目录与条件树 Schema
+│   │   ├── compiler.py             # DSL -> 向量化 Polars BaseStrategy 即时编译器
+│   │   ├── codegen.py              # 导出零 strategy_lab 依赖的纯独立 BaseStrategy .py 代码
+│   │   ├── llm.py                  # OpenAI兼容 / Anthropic / 本地规则引擎两阶段解析器
+│   │   └── store.py                # lab_strategies/ 持久化保存、删除与 promote 吸收管理
 │   ├── evaluator/
-│   │   └── signal_evaluator.py     # 历史信号回溯评估引擎
+│   │   ├── signal_evaluator.py     # 历史信号回溯评估引擎
+│   │   └── portfolio_backtester.py # 次日开盘组合回测引擎（止盈止损/费率/沪深300基准）
 │   ├── pipelines/
+│   │   ├── lab_service.py          # 数据充足性检查、按需同步协调与策略工坊编排服务
 │   │   ├── snapshot_service.py     # 全市场基线快照打包导出、安全校验导入与流式下载
 │   │   ├── sync_service.py         # 渐进式后台异步同步协调器
 │   │   ├── screen_service.py       # 盘后单日选股执行器
@@ -249,6 +259,7 @@ quant4me/
 - `screen_history(run_id PRIMARY KEY, created_at, strategy_id, target_date, hit_count, params_json)`：审计每次盘后选股执行的参数与命中规模。
 - `strategy_presets(preset_name PRIMARY KEY, strategy_id, name, description, universe_json, params_json, updated_at)`：存储内置自动初始化及用户在 WebUI 保存/另存的参数预设。
 - `commodity_sync_state / commodity_stock_map / commodity_spread_recipes`：分别记录大宗商品同步水位线、「商品 ↔ A 股」多对多产业链映射（含 `role` / `direction` / `weight`）及结构化加工费线性配方（含 `max_stale_days` 过期熔断阈值）。
+- `valuation_sync_state / index_sync_state`：分别记录按需同步的日频估值（`data/valuation/valuation.parquet`）与基准指数（`data/daily/index_bars.parquet`）水位线，不侵入 `BARS_SCHEMA`。
 
 ---
 

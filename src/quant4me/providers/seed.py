@@ -214,3 +214,89 @@ class SeedDataProvider(DataProvider):
             price = close
 
         return pl.DataFrame(rows)
+
+    async def fetch_valuation_bars(
+        self,
+        symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> pl.DataFrame:
+        norm = symbol.strip().upper()
+        if not norm.startswith("999"):
+            return pl.DataFrame()
+        bars = await self.fetch_daily_bars(norm, start_date, end_date)
+        if bars.is_empty():
+            return pl.DataFrame()
+        seed_int = int(hashlib.sha256(norm.encode()).hexdigest()[:8], 16)
+        base_pe = 12.0 + (seed_int % 38)
+        base_pb = 1.0 + ((seed_int >> 4) % 40) * 0.1
+        base_ps = 1.5 + ((seed_int >> 8) % 60) * 0.12
+        base_pcf = 8.0 + ((seed_int >> 12) % 25)
+        total_shares_yi = 3.0 + ((seed_int >> 16) % 35)
+        circ_ratio = 0.65 + ((seed_int >> 20) % 30) * 0.01
+
+        first_close = float(bars["close"][0]) or 10.0
+        rows: list[dict[str, object]] = []
+        for r in bars.iter_rows(named=True):
+            ratio = float(r["close"]) / first_close if first_close > 0 else 1.0
+            total_mv = round(float(r["close"]) * total_shares_yi, 4)
+            circ_mv = round(total_mv * circ_ratio, 4)
+            rows.append(
+                {
+                    "symbol": norm,
+                    "trade_date": r["trade_date"],
+                    "pe_ttm": round(base_pe * ratio, 2),
+                    "pb_mrq": round(base_pb * ratio, 2),
+                    "ps_ttm": round(base_ps * ratio, 2),
+                    "pcf_ttm": round(base_pcf * ratio, 2),
+                    "total_mv": total_mv,
+                    "circ_mv": circ_mv,
+                    "source": "seed",
+                }
+            )
+        return pl.DataFrame(rows)
+
+    async def fetch_index_bars(
+        self,
+        index_symbol: str,
+        start_date: dt.date,
+        end_date: dt.date,
+    ) -> pl.DataFrame:
+        norm = index_symbol.strip().upper()
+        names = {
+            "000300.SH": "沪深300",
+            "000905.SH": "中证500",
+            "000001.SH": "上证指数",
+            "399006.SZ": "创业板指",
+        }
+        trading_days = _generate_trading_days(start_date, min(end_date, self.end_date))
+        if not trading_days:
+            return pl.DataFrame()
+        seed_int = int(hashlib.sha256(norm.encode()).hexdigest()[:8], 16)
+        rng = random.Random(seed_int)
+        level = 3600.0 if norm == "000300.SH" else 5200.0
+        rows: list[dict[str, object]] = []
+        for td in trading_days:
+            ret = rng.gauss(0.0003, 0.011)
+            open_p = round(level * (1.0 + rng.uniform(-0.004, 0.004)), 2)
+            close_p = round(max(500.0, level * (1.0 + ret)), 2)
+            high_p = round(max(open_p, close_p) * (1.0 + abs(rng.gauss(0.003, 0.003))), 2)
+            low_p = round(min(open_p, close_p) * (1.0 - abs(rng.gauss(0.003, 0.003))), 2)
+            pct = round((close_p / level - 1.0) * 100.0, 2)
+            rows.append(
+                {
+                    "symbol": norm,
+                    "name": names.get(norm, norm),
+                    "trade_date": td,
+                    "open": open_p,
+                    "high": high_p,
+                    "low": low_p,
+                    "close": close_p,
+                    "pct_chg": pct,
+                    "volume": round(1.2e8 * rng.uniform(0.8, 1.4), 2),
+                    "amount": round(2.5e11 * rng.uniform(0.8, 1.4), 2),
+                    "source": "seed",
+                }
+            )
+            level = close_p
+        return pl.DataFrame(rows)

@@ -11,6 +11,8 @@ from quant4me.config import (
     get_project_root,
     load_settings,
     resolve_data_dir,
+    resolve_lab_dir,
+    resolve_llm_config_path,
     resolve_snapshot_url,
 )
 from quant4me.core.models import UniverseConfig
@@ -22,17 +24,19 @@ from quant4me.pipelines.snapshot_service import export_snapshot_archive
 from quant4me.pipelines.sync_service import DataSyncService
 from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository
-from quant4me.strategies.registry import load_preset
+from quant4me.strategies.registry import ensure_builtin_presets, load_preset, refresh_strategies
+from quant4me.strategy_lab.llm import generate_strategy_from_prompt
+from quant4me.strategy_lab.store import LabStrategyStore
 
 
-def _build_services():
-    root = get_project_root()
+def _build_services(project_root: Path | None = None):
+    root = project_root or get_project_root()
     settings = load_settings(root)
     repo = MarketRepository(resolve_data_dir(settings, root))
-    return settings, repo
+    return root, settings, repo
 
 
-def main() -> None:
+def main(argv: list[str] | None = None, project_root: Path | None = None) -> None:
     parser = argparse.ArgumentParser(prog="quant4me", description="A股盘后选股与监控框架")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -110,8 +114,18 @@ def main() -> None:
     p_serve.add_argument("--host", type=str, default="dual")
     p_serve.add_argument("--port", type=int, default=8000)
 
-    args = parser.parse_args()
-    settings, repo = _build_services()
+    p_lab = sub.add_parser("lab", help="策略工坊：AI生成、管理实验策略与吸收进主模块")
+    lab_sub = p_lab.add_subparsers(dest="lab_cmd", required=True)
+    lab_sub.add_parser("list", help="列出第三方实验区 (lab_strategies/) 中的策略")
+    p_lab_prom = lab_sub.add_parser("promote", help="将实验策略吸收进主策略目录 (strategies/)")
+    p_lab_prom.add_argument("strategy_id", type=str, help="实验策略 ID")
+    p_lab_gen = lab_sub.add_parser("generate", help="使用自然语言生成策略 DSL")
+    p_lab_gen.add_argument("prompt", type=str, help="自然语言选股策略描述")
+    p_lab_gen.add_argument("--provider", type=str, default="rule_local", help="模型提供方 ID")
+    p_lab_gen.add_argument("--save", type=str, default="", help="可选保存的实验策略 ID")
+
+    args = parser.parse_args(argv)
+    root, settings, repo = _build_services(project_root)
 
     if args.command == "seed":
         svc = DataSyncService(
@@ -325,6 +339,58 @@ def main() -> None:
                     f"  {it['symbol']:<24} {it['name']:<14} 现价={it['latest_price']} {it['unit']} "
                     f"5D={it['pct_5d']}% 20D={it['pct_20d']}% 3Y分位={it['pctile_3y']}% 标签={sigs}"
                 )
+            return
+
+    if args.command == "lab":
+        lab_dir = resolve_lab_dir(settings, root)
+        default_pkg_dir = Path(__file__).resolve().parent / "strategies"
+        custom_pkg_dir = root / "src" / "quant4me" / "strategies"
+        main_strat_dir = (
+            custom_pkg_dir
+            if root != Path(__file__).resolve().parent.parent.parent
+            else default_pkg_dir
+        )
+        store = LabStrategyStore(lab_dir=lab_dir, main_strategies_dir=main_strat_dir)
+        if args.lab_cmd == "list":
+            items = store.list_all()
+            if not items:
+                print("实验策略目录为空 (lab_strategies/)")
+                return
+            for it in items:
+                tag = "[已吸收]" if it["is_promoted"] else "[实验区]"
+                print(f"  {it['strategy_id']:<24} {tag} {it['display_name']} ({it['updated_at']})")
+            return
+        if args.lab_cmd == "promote":
+            dest = store.promote(args.strategy_id)
+            refresh_strategies(
+                lab_dir=lab_dir,
+                include_lab=bool(settings.lab.enable_in_main),
+                extra_builtin_dir=main_strat_dir,
+            )
+            ensure_builtin_presets(repo)
+            print(f"已将策略 '{args.strategy_id}' 吸收进主模块 -> {dest}")
+            return
+        if args.lab_cmd == "generate":
+            llm_cfg = resolve_llm_config_path(settings, root)
+            res = asyncio.run(
+                generate_strategy_from_prompt(
+                    prompt=args.prompt,
+                    provider_id=args.provider,
+                    config_path=llm_cfg,
+                )
+            )
+            if res.analysis.unsupported_items:
+                print("策略包含暂不支持的数据条件:")
+                for u in res.analysis.unsupported_items:
+                    print(f"  - {u.label} (建议数据源: {u.suggested_source})")
+                return
+            assert res.dsl is not None
+            print(f"生成策略: {res.dsl.display_name} (回溯需求 {res.dsl.required_lookback_days()} 日)")
+            for line in res.dsl.explanation:
+                print(f"  * {line}")
+            if args.save:
+                saved = store.save(res.dsl, strategy_id=args.save)
+                print(f"已保存至实验区: {saved['json_path']} & {saved['py_path']}")
             return
 
     if args.command == "serve":

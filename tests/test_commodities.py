@@ -402,8 +402,10 @@ def test_commodity_api_and_ui_end_to_end(tmp_path: Path):
     script_code = html.split("<script>")[1].split("</script>")[0]
     js_tmp = tmp_path / "dashboard_check.js"
     js_tmp.write_text(script_code, encoding="utf-8")
-    proc = subprocess.run(["node", "--check", str(js_tmp)], capture_output=True, text=True)
-    assert proc.returncode == 0, proc.stderr
+    node_bin = shutil.which("node") or shutil.which("node", path="/usr/local/bin:/opt/homebrew/bin")
+    if node_bin:
+        proc = subprocess.run([node_bin, "--check", str(js_tmp)], capture_output=True, text=True)
+        assert proc.returncode == 0, proc.stderr
 
     # 2. Seed stocks + commodities via /api/sync/seed
     assert client.post("/api/sync/seed?years=1").status_code == 200

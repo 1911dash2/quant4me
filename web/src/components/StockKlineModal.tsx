@@ -20,6 +20,9 @@ export interface SelectedSignalFocus {
   volumeRatio: number;
   matchedRule: string;
   centerDate?: string;
+  strategyIdOverride?: string;
+  paramsOverride?: Record<string, any>;
+  universeOverride?: UniverseConfig;
 }
 
 interface Props {
@@ -103,9 +106,9 @@ export const StockKlineModal: React.FC<Props> = ({
     setError(null);
     try {
       const res = await api.getStockSignalsKline(targetSig.symbol, {
-        strategy_id: strategyId,
-        params,
-        universe,
+        strategy_id: targetSig.strategyIdOverride || strategyId,
+        params: targetSig.paramsOverride || params,
+        universe: targetSig.universeOverride || universe,
         adjust: adj,
         period: per,
         limit: 2500,

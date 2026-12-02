@@ -337,3 +337,153 @@ export interface SpreadRecipe {
   max_stale_days: number;
   description: string;
 }
+
+export interface LLMProviderInfo {
+  id: string;
+  name: string;
+  protocol: string;
+  model: string;
+  requires_key: boolean;
+  configured: boolean;
+  api_key_env: string;
+  description: string;
+}
+
+export interface LabConfig {
+  enable_in_main: boolean;
+  lab_dir: string;
+}
+
+export interface UnsupportedRequirement {
+  field: string;
+  label: string;
+  matched_text: string;
+  suggested_source: string;
+}
+
+export interface SyncTaskItem {
+  domain: string;
+  title: string;
+  symbols: string[];
+  start_date: string;
+  end_date: string;
+  estimated_seconds: number;
+}
+
+export interface DataCheckReport {
+  ready: boolean;
+  status: "ready" | "sync_required" | "unsupported";
+  summary_message: string;
+  required_domains: string[];
+  required_lookback_days: number;
+  missing_sync_tasks: SyncTaskItem[];
+  unsupported_items: UnsupportedRequirement[];
+  cleaned_prompt: string;
+  auto_sync_recommended: boolean;
+}
+
+export interface LabSyncStatus {
+  running: boolean;
+  stage: string;
+  completed: number;
+  total: number;
+  current_symbol: string;
+  message: string;
+  errors: string[];
+}
+
+export interface BacktestConfig {
+  initial_capital: number;
+  max_positions: number;
+  hold_days: number;
+  take_profit_pct: number | null;
+  stop_loss_pct: number | null;
+  commission_rate: number;
+  stamp_duty_rate: number;
+  slippage_rate: number;
+  benchmark_symbol: string;
+}
+
+export interface BacktestCurvePoint {
+  trade_date: string;
+  strategy_nav: number;
+  benchmark_nav: number | null;
+  drawdown_pct: number;
+  position_count: number;
+}
+
+export interface BacktestTradeRecord {
+  symbol: string;
+  code: string;
+  name: string;
+  signal_date: string;
+  entry_date: string;
+  entry_price: number;
+  exit_date: string;
+  exit_price: number;
+  hold_days: number;
+  return_pct: number;
+  net_pnl: number;
+  exit_reason: string;
+}
+
+export interface BacktestMetrics {
+  total_return_pct: number;
+  annual_return_pct: number;
+  benchmark_return_pct: number | null;
+  excess_return_pct: number | null;
+  max_drawdown_pct: number;
+  sharpe_ratio: number;
+  win_rate_pct: number;
+  profit_loss_ratio: number;
+  trade_count: number;
+  avg_hold_days: number;
+  skipped_limit_or_suspend: number;
+}
+
+export interface BacktestResponse {
+  strategy_id: string;
+  strategy_name: string;
+  start_date: string;
+  end_date: string;
+  benchmark_symbol: string;
+  elapsed_ms: number;
+  config: BacktestConfig;
+  metrics: BacktestMetrics;
+  equity_curve: BacktestCurvePoint[];
+  trades: BacktestTradeRecord[];
+}
+
+export interface LabGenerateResponse {
+  provider_id: string;
+  provider_name: string;
+  prompt: string;
+  analysis: {
+    required_domains: string[];
+    estimated_lookback_days: number;
+    unsupported_items: UnsupportedRequirement[];
+    cleaned_prompt: string;
+  };
+  dsl: Record<string, any> | null;
+  py_preview: string | null;
+  data_check: DataCheckReport;
+}
+
+export interface LabBacktestBundle {
+  kline_strategy_id: string;
+  signal_eval: EvaluateResponse;
+  portfolio: BacktestResponse;
+  dsl: Record<string, any>;
+}
+
+export interface LabSavedStrategy {
+  strategy_id: string;
+  display_name: string;
+  description: string;
+  required_domains?: string[];
+  updated_at: string;
+  is_promoted: boolean;
+  has_py?: boolean;
+  dsl?: Record<string, any>;
+  py_code?: string;
+}

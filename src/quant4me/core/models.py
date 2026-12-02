@@ -285,6 +285,80 @@ class StrategyContext:
     commodity_stock_map: Any = None
     commodities_meta: Any = None
     spread_recipes: list[SpreadRecipe] = field(default_factory=list)
+    valuation_bars: Any = None
+    index_bars: Any = None
+
+
+class BacktestConfig(BaseModel):
+    initial_capital: float = Field(default=1_000_000.0, gt=0)
+    max_positions: int = Field(default=10, ge=1, le=100)
+    hold_days: int = Field(default=5, ge=1, le=250)
+    take_profit_pct: float | None = Field(default=15.0, description="止盈比例(%)，None或<=0表示关闭")
+    stop_loss_pct: float | None = Field(default=8.0, description="止损比例(%)，None或<=0表示关闭")
+    commission_rate: float = Field(default=0.0003, ge=0.0, le=0.05)
+    stamp_duty_rate: float = Field(default=0.0005, ge=0.0, le=0.05)
+    slippage_rate: float = Field(default=0.001, ge=0.0, le=0.05)
+    benchmark_symbol: str = Field(default="000300.SH")
+
+
+class BacktestCurvePoint(BaseModel):
+    trade_date: str
+    strategy_nav: float
+    benchmark_nav: float | None = None
+    drawdown_pct: float
+    position_count: int
+
+
+class BacktestTradeRecord(BaseModel):
+    symbol: str
+    code: str
+    name: str
+    signal_date: str
+    entry_date: str
+    entry_price: float
+    exit_date: str
+    exit_price: float
+    hold_days: int
+    return_pct: float
+    net_pnl: float
+    exit_reason: str
+
+
+class BacktestMetrics(BaseModel):
+    total_return_pct: float
+    annual_return_pct: float
+    benchmark_return_pct: float | None = None
+    excess_return_pct: float | None = None
+    max_drawdown_pct: float
+    sharpe_ratio: float
+    win_rate_pct: float
+    profit_loss_ratio: float
+    trade_count: int
+    avg_hold_days: float
+    skipped_limit_or_suspend: int = 0
+
+
+class BacktestResponse(BaseModel):
+    strategy_id: str
+    strategy_name: str
+    start_date: str
+    end_date: str
+    benchmark_symbol: str
+    elapsed_ms: float
+    config: BacktestConfig
+    metrics: BacktestMetrics
+    equity_curve: list[BacktestCurvePoint]
+    trades: list[BacktestTradeRecord]
+
+
+class LabSyncStatus(BaseModel):
+    running: bool = False
+    stage: str = "idle"
+    completed: int = 0
+    total: int = 0
+    current_symbol: str = ""
+    message: str = "就绪"
+    errors: list[str] = Field(default_factory=list)
 
 
 class CommoditySyncStatus(BaseModel):

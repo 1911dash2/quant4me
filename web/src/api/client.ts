@@ -2,9 +2,16 @@ import type {
   CommoditiesOverviewResponse,
   CommoditySeriesResponse,
   CommoditySyncStatus,
+  DataCheckReport,
   EvaluateResponse,
   KlinePeriod,
   KlineResponse,
+  LLMProviderInfo,
+  LabBacktestBundle,
+  LabConfig,
+  LabGenerateResponse,
+  LabSavedStrategy,
+  LabSyncStatus,
   ScreenResponse,
   SignalHit,
   StockCommoditiesResponse,
@@ -14,6 +21,7 @@ import type {
   StrategyMeta,
   StrategyPreset,
   SyncStatus,
+  SyncTaskItem,
   UniverseConfig,
 } from "../types";
 
@@ -222,4 +230,84 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  getLabProviders: () =>
+    request<{ providers: LLMProviderInfo[]; config: LabConfig }>("/api/lab/providers"),
+  updateLabConfig: (enableInMain: boolean) =>
+    request<LabConfig>("/api/lab/config", {
+      method: "PUT",
+      body: JSON.stringify({ enable_in_main: enableInMain }),
+    }),
+  generateLabStrategy: (body: {
+    prompt: string;
+    provider_id: string;
+    ignore_unsupported?: boolean;
+    universe?: UniverseConfig;
+    symbols?: string[];
+    start_date?: string | null;
+    end_date?: string | null;
+    benchmark_symbol?: string;
+  }) =>
+    request<LabGenerateResponse>("/api/lab/generate", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  checkLabData: (body: {
+    dsl?: Record<string, any> | null;
+    universe?: UniverseConfig;
+    symbols?: string[];
+    start_date?: string | null;
+    end_date?: string | null;
+    benchmark_symbol?: string;
+  }) =>
+    request<DataCheckReport>("/api/lab/check-data", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  startLabSync: (tasks: SyncTaskItem[]) =>
+    request<LabSyncStatus>("/api/lab/sync/start", {
+      method: "POST",
+      body: JSON.stringify({ tasks }),
+    }),
+  stopLabSync: () => request<LabSyncStatus>("/api/lab/sync/stop", { method: "POST" }),
+  getLabSyncStatus: () => request<LabSyncStatus>("/api/lab/sync/status"),
+  runLabBacktest: (body: {
+    dsl: Record<string, any>;
+    param_overrides?: Record<string, any>;
+    universe?: UniverseConfig;
+    symbols?: string[];
+    start_date?: string | null;
+    end_date?: string | null;
+    backtest_config?: Record<string, any>;
+  }) =>
+    request<LabBacktestBundle>("/api/lab/backtest", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  getLabStrategies: () =>
+    request<{ strategies: LabSavedStrategy[] }>("/api/lab/strategies"),
+  getLabStrategy: (strategyId: string) =>
+    request<LabSavedStrategy>(`/api/lab/strategies/${encodeURIComponent(strategyId)}`),
+  saveLabStrategy: (
+    strategyId: string,
+    body: {
+      dsl: Record<string, any>;
+      display_name?: string;
+      description?: string;
+      param_overrides?: Record<string, any>;
+    }
+  ) =>
+    request<LabSavedStrategy>(`/api/lab/strategies/${encodeURIComponent(strategyId)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteLabStrategy: (strategyId: string) =>
+    request<{ deleted: string; strategies: LabSavedStrategy[] }>(
+      `/api/lab/strategies/${encodeURIComponent(strategyId)}`,
+      { method: "DELETE" }
+    ),
+  promoteLabStrategy: (strategyId: string) =>
+    request<{ promoted: string; dest_path: string; strategies: LabSavedStrategy[] }>(
+      `/api/lab/strategies/${encodeURIComponent(strategyId)}/promote`,
+      { method: "POST" }
+    ),
 };
