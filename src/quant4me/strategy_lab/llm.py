@@ -275,7 +275,7 @@ class LocalRuleAdapter:
         m_streak = re.search(r"连续\s*(\d+)\s*[日天]", c)
         if m_streak:
             streak = max(1, min(60, int(m_streak.group(1))))
-        m_within = re.search(r"(?:近|过去)\s*(\d+)\s*[日天]内", c)
+        m_within = re.search(r"(?:最近|近|过去)\s*(\d+)\s*[日天]内?", c)
         if m_within:
             within = max(1, min(60, int(m_within.group(1))))
 
@@ -658,7 +658,10 @@ class LocalRuleAdapter:
                     )
                 )
                 return leaves
-            m_vr = re.search(r"(\d+(?:\.\d+)?)\s*倍?", c)
+            cleaned_vol_c = re.sub(r"[Tt]\s*[+-]\s*\d+", "", c)
+            m_vr = re.search(r"(\d+(?:\.\d+)?)\s*倍", cleaned_vol_c) or re.search(
+                r"(?:量比|放量)[^0-9]*(\d+(?:\.\d+)?)", cleaned_vol_c
+            )
             ratio = float(m_vr.group(1)) if m_vr else 2.0
             op = "lte" if any(k in c for k in ("小于", "低于")) else "gte"
             leaves.append(
@@ -788,9 +791,10 @@ class LocalRuleAdapter:
             )
             return leaves
 
-        if any(k in c for k in ("涨幅", "涨跌幅", "上涨", "收阳", "下跌", "收阴")):
-            m_pct = re.search(r"(-?\d+(?:\.\d+)?)\s*%?", re.sub(r"连续\s*\d+\s*[日天]", "", c))
-            if any(k in c for k in ("下跌", "收阴")):
+        if any(k in c for k in ("涨幅", "涨跌幅", "上涨", "收阳", "收盘红", "收红", "红盘", "阳线", "下跌", "收阴", "收绿", "绿盘")):
+            stripped_c = re.sub(r"(?:最近|近|过去|连续)\s*\d+\s*[日天]内?", "", c)
+            m_pct = re.search(r"(-?\d+(?:\.\d+)?)\s*%?", stripped_c)
+            if any(k in c for k in ("下跌", "收阴", "收绿", "绿盘")):
                 pct = float(m_pct.group(1)) if m_pct else 0.0
                 if pct > 0 and "跌" in c:
                     pct = -pct

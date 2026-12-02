@@ -221,6 +221,24 @@ def test_llm_adapters_openai_anthropic_and_key_privacy(tmp_path: Path, monkeypat
     assert "sk-ant-secret-test" not in prov_resp.text
 
 
+def test_local_rule_adapter_handles_recent_days_red_close_and_t_minus_offset():
+    res = asyncio.run(
+        generate_strategy_from_prompt(
+            prompt="最近 5 天涨停破板且收盘红，且T-1 日放量 2 倍+",
+            provider_id="rule_local",
+        )
+    )
+    assert res.dsl is not None
+    leaves = res.dsl.iter_leaves()
+    assert len(leaves) == 3
+    assert leaves[0].left.name == "is_limit_up"
+    assert leaves[0].within_days == 5
+    assert leaves[1].left.name == "pct_chg"
+    assert leaves[1].op == "gt"
+    assert leaves[2].left.name == "vol_ratio"
+    assert leaves[2].right is not None and leaves[2].right.value == 2.0
+
+
 def test_lab_end_to_end_data_check_autosync_backtest_save_promote_and_cli(tmp_path: Path):
     root = _setup_isolated_root(tmp_path)
     try:
