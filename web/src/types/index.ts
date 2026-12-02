@@ -61,6 +61,7 @@ export interface SignalHit {
   anchor_volume: number;
   trigger_volume: number;
   volume_ratio: number;
+  score?: number;
 }
 
 export interface ScreenResponse {
@@ -112,6 +113,7 @@ export interface HistoricalSignalRecord {
   fwd_ret_3: number | null;
   fwd_ret_5: number | null;
   fwd_ret_10: number | null;
+  score?: number;
 }
 
 export interface StockSignalsKlineResponse extends KlineResponse {
@@ -172,6 +174,17 @@ export interface KlineBar {
   ma10: number | null;
   ma20: number | null;
   ma60: number | null;
+  boll_mid?: number | null;
+  boll_upper?: number | null;
+  boll_lower?: number | null;
+  macd_dif?: number | null;
+  macd_dea?: number | null;
+  macd_hist?: number | null;
+  rsi_6?: number | null;
+  rsi_14?: number | null;
+  kdj_k?: number | null;
+  kdj_d?: number | null;
+  kdj_j?: number | null;
 }
 
 export interface KlineResponse {

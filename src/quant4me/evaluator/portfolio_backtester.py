@@ -19,6 +19,7 @@ from quant4me.core.models import (
     normalize_symbol,
 )
 from quant4me.core.resample import resample_stock_bars_df
+from quant4me.evaluator.signal_evaluator import attach_market_sentiment_getter
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.base import BaseStrategy
 from quant4me.strategies.registry import get_strategy_cls
@@ -95,7 +96,9 @@ class PortfolioBacktester:
         if eff_start > eff_end:
             raise ValueError("回测起始日不能晚于截止日")
 
-        context = self.repo.build_strategy_context()
+        context = attach_market_sentiment_getter(
+            self.repo, self.repo.build_strategy_context()
+        )
         signals_df = strategy.run_scan(
             bars_df=bars_df,
             stocks_df=stocks_df,
@@ -138,10 +141,12 @@ class PortfolioBacktester:
             bars_by_date.setdefault(td, {})[r["symbol"]] = r
         trading_dates = sorted(trading_dates_set)
 
-        # Group signals by signal trade_date, sorted by amount descending
+        # Group signals by signal trade_date, prioritized by composite score then amount descending
         signals_by_date: dict[dt.date, list[dict[str, Any]]] = {}
         if not signals_df.is_empty():
-            for r in signals_df.sort(["trade_date", "amount"], descending=[False, True]).iter_rows(named=True):
+            for r in signals_df.sort(
+                ["trade_date", "score", "amount"], descending=[False, True, True]
+            ).iter_rows(named=True):
                 signals_by_date.setdefault(r["trade_date"], []).append(r)
 
         # Load benchmark index aligned to trading dates

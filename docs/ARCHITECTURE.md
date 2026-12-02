@@ -47,8 +47,8 @@ flowchart TB
     end
 
     subgraph L3["L3 向量化因子与时序算子层 (factors)"]
-        VolOps["量能算子 (均量 / 量比)"]
-        PriceOps["价格算子 (均线 / 振幅)"]
+        FactorEng["FactorEngine 五大类引擎 (technical / candlestick / sentiment / timeseries / transforms)"]
+        VolPriceOps["基础算子 & 跨资产 (volume / price / valuation / commodity)"]
         WindowOps["Window 算子 (evaluate_anchor_followup)"]
     end
 
@@ -170,7 +170,8 @@ quant4me/
 │   ├── config.py                   # 配置读取与路径解析
 │   ├── cli.py                      # CLI 入口 (seed / sync / screen / evaluate / serve 双栈启动)
 │   ├── core/
-│   │   ├── models.py               # 代码标准化、板块推断、UniverseConfig(含period)、SignalHit 等领域模型
+│   │   ├── models.py               # 代码标准化、板块推断、UniverseConfig(含period)、SignalHit(含score) 等领域模型
+│   │   ├── indicators.py           # 无状态纯 Polars 基础技术指标计算 (MA/BOLL/MACD/RSI/KDJ)，供存储看板与因子层复用
 │   │   └── resample.py             # 个股与大宗商品日/周/月/季/年 Polars 动态前复权与 OHLCV 重采样引擎
 │   ├── providers/                  # L1 多源采集适配与自动降级链
 │   │   ├── base.py                 # DataProvider 抽象协议
@@ -180,23 +181,30 @@ quant4me/
 │   │   ├── eastmoney.py            # 东财全A列表与日K(含换手率与hfq因子)
 │   │   ├── sina.py                 # 新浪财经日K适配器
 │   │   ├── tencent.py              # 腾讯日K与批量行情接口
-│   │   ├── baostock_provider.py    # BaoStock 稳定列表/历史兜底
+│   │   ├── baostock_provider.py    # BaoStock 稳定列表/历史兜底（含 query_adjust_factor 真实复权因子）
 │   │   └── composite.py            # 主备路由聚合器 (支持注入与 priority 排序)
 │   ├── storage/
-│   │   └── repository.py           # DuckDB + Parquet 原子仓库、动态前复权、center_date 窗口K线查询
+│   │   └── repository.py           # DuckDB + Parquet 原子仓库、动态前复权、center_date 窗口K线(含BOLL/MACD/RSI/KDJ)查询
 │   ├── universe/
 │   │   └── filter.py               # 股票池过滤 (板块 / ST / 次新 / 停牌)
 │   ├── factors/
+│   │   ├── engine.py               # FactorEngine 统一编排器 (支持按组按需极速计算与全量因子宽表输出)
+│   │   ├── technical.py            # 双轨前复权技术指标 (MA/EMA/MACD/KDJ/RSI/BOLL/ATR/ADX/CCI/WR/MFI/OBV/VWAP)
+│   │   ├── candlestick.py          # K线蜡烛形态 + A股精确涨跌停/连板/炸板/反包/突破结构算子
+│   │   ├── sentiment.py            # 全市场横截面情绪聚合 (涨跌比/涨停数/炸板率/连板高度/市场宽度，含单股防失真保护)
+│   │   ├── timeseries.py           # 时序统计特征 (多期动量/回撤/波动率/偏度/峰度/量价相关/Amihud非流动性)
+│   │   ├── transforms.py           # 衍生特征工程 (乖离率/斜率/差分/滚动分位/同日横截面排名与标准化)
 │   │   ├── volume.py               # 均量线、量比算子
 │   │   ├── price.py                # 价格均线、振幅算子
-│   │   ├── technical.py            # MA/EMA/MACD/KDJ/RSI/BOLL/交叉与时序窗口算子（零未来函数）
 │   │   ├── valuation.py            # join_asof 时点对齐估值因子算子
 │   │   └── window.py               # 通用 AnchorFollowup (T 锚点 + T+k 窗口) 算子
 │   ├── strategies/
-│   │   ├── base.py                 # BaseStrategy 抽象基类 & Schema 导出
+│   │   ├── base.py                 # BaseStrategy 抽象基类 & Schema 导出（支持可选综合打分 score 列）
 │   │   ├── registry.py             # 基于 pkgutil 的策略自动发现注册表、热刷新与实验区挂载开关
 │   │   ├── volume_surge.py         # 多窗口倍量选股策略插件
-│   │   └── shrink_surge.py         # 缩量锚点 + 倍量突破策略插件
+│   │   ├── shrink_surge.py         # 缩量锚点 + 倍量突破策略插件
+│   │   ├── boll_squeeze_breakout.py # 布林收口蓄势 + 多因子放量突破策略插件
+│   │   └── pullback_resonance.py   # 多头趋势缩量回踩 + RSI/MACD 拐头共振策略插件
 │   ├── strategy_lab/               # AI 策略工坊实验模块（位于 strategies 同层）
 │   │   ├── dsl.py                  # 结构化指标目录、不可支持字段目录与条件树 Schema
 │   │   ├── compiler.py             # DSL -> 向量化 Polars BaseStrategy 即时编译器

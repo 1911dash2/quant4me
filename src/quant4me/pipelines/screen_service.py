@@ -16,6 +16,7 @@ from quant4me.core.models import (
     normalize_symbol,
 )
 from quant4me.core.resample import period_bucket_start, resample_stock_bars_df
+from quant4me.evaluator.signal_evaluator import attach_market_sentiment_getter
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import get_strategy_cls
 from quant4me.universe.filter import (
@@ -101,7 +102,7 @@ class ScreeningService:
             norm_syms = None
 
         if eff_period == "day":
-            lookback_start: dt.date | None = eff_start - dt.timedelta(days=200)
+            lookback_start: dt.date | None = eff_start - dt.timedelta(days=400)
         elif eff_period == "week":
             lookback_start = match_start - dt.timedelta(days=1200)
         else:
@@ -146,7 +147,9 @@ class ScreeningService:
                 win_df.select("symbol").n_unique() if not win_df.is_empty() else 0
             )
 
-        context = self.repo.build_strategy_context()
+        context = attach_market_sentiment_getter(
+            self.repo, self.repo.build_strategy_context()
+        )
         signals_df = strategy.run_scan(
             bars_df=bars_df,
             stocks_df=stocks_df,
@@ -159,7 +162,10 @@ class ScreeningService:
             signals_df.filter(
                 (pl.col("trade_date") >= pl.lit(match_start))
                 & (pl.col("trade_date") <= pl.lit(eff_end))
-            ).sort(["trade_date", "volume_ratio", "pct_chg"], descending=[True, True, True])
+            ).sort(
+                ["trade_date", "score", "volume_ratio", "pct_chg"],
+                descending=[True, True, True, True],
+            )
             if not signals_df.is_empty()
             else signals_df
         )
@@ -189,6 +195,7 @@ class ScreeningService:
                 anchor_volume=round(float(r.get("anchor_volume") or 0.0), 2),
                 trigger_volume=round(float(r.get("trigger_volume") or 0.0), 2),
                 volume_ratio=round(float(r.get("volume_ratio") or 0.0), 2),
+                score=round(float(r.get("score") or 0.0), 2),
             )
             for r in range_hits.head(limit).iter_rows(named=True)
         ]

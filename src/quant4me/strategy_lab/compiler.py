@@ -6,16 +6,25 @@ import polars as pl
 from pydantic import BaseModel, Field, create_model
 
 from quant4me.core.models import StrategyContext, UniverseConfig
+from quant4me.factors.candlestick import with_candlestick_factors
+from quant4me.factors.sentiment import with_sentiment_factors
 from quant4me.factors.technical import (
     amount_yi_expr,
     amplitude_expr,
     cross_down_col_expr,
     cross_up_col_expr,
     ema_expr,
+    ensure_adx_cols,
+    ensure_atr_cols,
     ensure_boll_cols,
+    ensure_boll_pct_b_col,
+    ensure_cci_cols,
     ensure_kdj_cols,
     ensure_macd_cols,
+    ensure_mfi_cols,
+    ensure_obv_cols,
     ensure_rsi_cols,
+    ensure_wr_cols,
     high_n_expr,
     is_limit_down_expr,
     is_limit_up_expr,
@@ -26,8 +35,15 @@ from quant4me.factors.technical import (
     ret_n_expr,
     vol_ma_expr,
     vol_ratio_expr,
+    vwap_bias_pct_expr,
     wrap_temporal_col_expr,
 )
+from quant4me.factors.timeseries import (
+    corr_close_vol_n_expr,
+    ret_skew_n_expr,
+    volatility_n_expr,
+)
+from quant4me.factors.transforms import bias_n_expr
 from quant4me.factors.valuation import attach_valuation_features_asof
 from quant4me.strategies.base import BaseStrategy
 from quant4me.strategy_lab.dsl import ConditionGroup, LeafCondition, OperandSpec, StrategyDSL
@@ -49,12 +65,31 @@ _OUTPUT_COLS = [
 ]
 
 
+_CANDLESTICK_DIRECT_COLS = {
+    "limit_up_streak",
+    "is_fried_board",
+    "is_hammer",
+    "is_bullish_engulfing",
+    "is_bullish_reversal",
+    "upper_shadow_ratio",
+    "lower_shadow_ratio",
+}
+
+_SENTIMENT_DIRECT_COLS = {
+    "mkt_adv_ratio",
+    "mkt_limit_up_cnt",
+    "excess_ret_1d",
+}
+
+
 def _indicator_col_key(op: OperandSpec) -> str:
     params = op.params or {}
     name = op.name or ""
     if name in {"close", "open", "high", "low", "pct_chg", "volume", "amount", "turnover"}:
         return name
     if name in {"pe_ttm", "pb_mrq", "ps_ttm", "pcf_ttm", "total_mv", "circ_mv"}:
+        return name
+    if name in _CANDLESTICK_DIRECT_COLS or name in _SENTIMENT_DIRECT_COLS:
         return name
     parts = [f"{k}_{str(v).replace('.', 'p')}" for k, v in sorted(params.items())]
     return f"_ind_{name}" + (f"_{'_'.join(parts)}" if parts else "")
@@ -146,6 +181,40 @@ def _ensure_indicator_column(df: pl.DataFrame, op: OperandSpec) -> tuple[pl.Data
         return df.with_columns(is_limit_up_expr().alias(col_name)), col_name
     if name == "is_limit_down":
         return df.with_columns(is_limit_down_expr().alias(col_name)), col_name
+    if name == "boll_pct_b":
+        return ensure_boll_pct_b_col(
+            df,
+            window=int(params.get("window", 20)),
+            num_std=float(params.get("num_std", 2.0)),
+        )
+    if name == "atr_pct":
+        df, (_, atrp_c) = ensure_atr_cols(df, window=int(params.get("window", 14)))
+        return df, atrp_c
+    if name == "adx":
+        df, (_, _, adx_c) = ensure_adx_cols(df, window=int(params.get("window", 14)))
+        return df, adx_c
+    if name == "cci":
+        return ensure_cci_cols(df, window=int(params.get("window", 14)))
+    if name == "mfi":
+        return ensure_mfi_cols(df, window=int(params.get("window", 14)))
+    if name == "wr":
+        return ensure_wr_cols(df, window=int(params.get("window", 14)))
+    if name == "obv_norm":
+        return ensure_obv_cols(df, window=int(params.get("window", 20)))
+    if name == "vwap_bias":
+        return df.with_columns(vwap_bias_pct_expr().alias(col_name)), col_name
+    if name in _CANDLESTICK_DIRECT_COLS:
+        if "is_fried_board" not in df.columns:
+            df = with_candlestick_factors(df, adjust_prices=True)
+        return df, name
+    if name == "volatility_n":
+        return df.with_columns(volatility_n_expr(window=int(params.get("window", 20))).alias(col_name)), col_name
+    if name == "ret_skew_n":
+        return df.with_columns(ret_skew_n_expr(window=int(params.get("window", 20))).alias(col_name)), col_name
+    if name == "corr_close_vol_n":
+        return df.with_columns(corr_close_vol_n_expr(window=int(params.get("window", 20))).alias(col_name)), col_name
+    if name == "bias_n":
+        return df.with_columns(bias_n_expr(window=int(params.get("window", 20))).alias(col_name)), col_name
 
     raise ValueError(f"Unsupported indicator: {name}")
 
@@ -263,7 +332,9 @@ def compile_dsl_to_strategy_cls(
 ) -> type[BaseStrategy]:
     """Compile a StrategyDSL into an in-memory BaseStrategy subclass (pure vectorized Polars)."""
     eff_sid = strategy_id_override or dsl.strategy_id
-    needs_valuation = "valuation" in dsl.required_domains()
+    req_domains = dsl.required_domains()
+    needs_valuation = "valuation" in req_domains
+    needs_sentiment = "sentiment" in req_domains
     param_model = build_param_model(dsl, class_prefix="LabCompiled")
     rule_summary = dsl.display_name or "AI策略命中"
     compiled_dsl = dsl.model_copy(deep=True)
@@ -300,6 +371,9 @@ def compile_dsl_to_strategy_cls(
             if needs_valuation:
                 val_bars = context.valuation_bars if context is not None else None
                 df = attach_valuation_features_asof(df, val_bars)
+            if needs_sentiment:
+                mkt_sent = context.resolve_market_sentiment() if context is not None else None
+                df = with_sentiment_factors(df, market_sentiment_df=mkt_sent)
 
             params_values = params.model_dump() if hasattr(params, "model_dump") else {}
             counter = [0]

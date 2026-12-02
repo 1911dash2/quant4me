@@ -37,8 +37,9 @@
    - 必须返回包含以下核心列名的 `Polars DataFrame`：
      `symbol`, `code`, `name`, `board`, `is_st`, `trade_date`, `close`, `pct_chg`, `volume`, `amount`, `turnover`, `matched_rule`。
    - 可选量能窗口列（非量能策略如 `chem_cycle_resonance` 可省略，由 `BaseStrategy.run_scan` 自动兜底补默认）：
-     `anchor_date`, `offset_days`, `anchor_volume`, `trigger_volume`, `volume_ratio`。
-3. **内置可复用工具函数**：
+     `anchor_date`, `offset_days`, `anchor_volume`, `trigger_volume`, `volume_ratio`, `score`（可选综合评分，提供后选股工作台与组合回测均优先按 `score` 降序排列）。
+3. **内置可复用工具函数与 `FactorEngine` 多维因子引擎**：
+   - **`FactorEngine.compute(bars_df, stocks_df, groups=("technical", "candlestick", ...), context=context, adjust_prices=(universe.period == "day"))`**：支持按组按需极速计算五大类 OHLCV 衍生因子（`technical`、`candlestick`、`sentiment`、`timeseries`、`transforms`）及可选 `valuation` / `commodity` 特征；内置「前复权算跨日技术/时序指标、原始价算精确涨跌停」双轨保护及单股切片全市场情绪缓存读取；调用 `FactorEngine.compute_all(...)` 可一键产出完整因子宽表。
    - `attach_stock_meta(bars_df, stocks_df)`：挂载股票名称、板块、ST、上市日期。
    - `apply_universe_filter(df, universe)`：执行板块/ST/最小上市天数过滤。
    - `with_volume_ma(df, metric="volume", windows=(5, 10, 20))`：生成 `{metric}_ma{w}` 列。

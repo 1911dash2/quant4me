@@ -164,9 +164,9 @@ def _build_catalog_prompt_summary() -> str:
 
 _STAGE1_SYSTEM_PROMPT = """你是 Quant4Mine A股量化策略需求分析器（严格禁止未来函数）。
 请先分析用户的自然语言选股需求，识别：
-1. required_domains: 仅允许 ["bars"] 或 ["bars", "valuation"]
+1. required_domains: 仅允许 ["bars"]、["bars", "sentiment"]、["bars", "valuation"] 或 ["bars", "sentiment", "valuation"]
 2. estimated_lookback_days: 所需最大历史K线回溯交易日数（整数）
-3. unsupported_items: 若用户要求了以下无法通过日线OHLCV或日频估值(PE_TTM/PB_MRQ/PS_TTM/PCF_TTM/总市值/流通市值)满足的条件（如财务ROE/净利同比、主力资金流/龙虎榜、北向资金、行业/概念题材、股息率等），列出数组元素 {"field": "...", "label": "...", "matched_text": "...", "suggested_source": "..."}；若全部满足则返回 []。
+3. unsupported_items: 若用户要求了以下无法通过日线OHLCV、日线派生市场情绪或日频估值(PE_TTM/PB_MRQ/PS_TTM/PCF_TTM/总市值/流通市值)满足的条件（如财务ROE/净利同比、主力资金流/龙虎榜/封单额、北向资金、行业/概念题材、股息率等），列出数组元素 {"field": "...", "label": "...", "matched_text": "...", "suggested_source": "..."}；若全部满足则返回 []。
 4. cleaned_prompt: 去掉不支持条件后的剩余可用中文描述。
 
 仅输出合法 JSON 对象，不要包含额外解释。"""
@@ -217,8 +217,11 @@ class LocalRuleAdapter:
         unsupported, cleaned = _scan_unsupported_clauses(prompt)
         eff_prompt = cleaned if (ignore_unsupported and cleaned) else prompt
         domains = {"bars"}
-        if any(k in eff_prompt.lower() for k in ("市盈率", "pe", "市净率", "pb", "市销率", "ps", "市现率", "pcf", "市值")):
+        low_p = eff_prompt.lower()
+        if any(k in low_p for k in ("市盈率", "pe", "市净率", "pb", "市销率", "ps", "市现率", "pcf", "市值")):
             domains.add("valuation")
+        if any(k in low_p for k in ("市场上涨", "上涨家数", "涨跌比", "市场涨停", "超额涨幅")):
+            domains.add("sentiment")
         windows = [int(m.group(1)) for m in re.finditer(r"(\d+)\s*[日天]", eff_prompt)]
         lookback = max([20, *windows]) + 10
         if "macd" in eff_prompt.lower():
@@ -461,7 +464,43 @@ class LocalRuleAdapter:
                 )
             return leaves
 
-        # 6. 涨停 / 跌停
+        # 6. 涨停 / 跌停 / 炸板 / 连板 / K线形态
+        def _extract_num(text: str, default: float) -> float:
+            cleaned = re.sub(r"\d+\s*[日天]", "", text)
+            m = re.search(r"(-?\d+(?:\.\d+)?)", cleaned)
+            return float(m.group(1)) if m else default
+
+        if "炸板" in c:
+            is_false = any(k in c for k in ("不", "非", "排除", "剔除", "去掉", "未", "无"))
+            leaves.append(
+                _leaf(
+                    "排除炸板" if is_false else "当日炸板",
+                    "is_false" if is_false else "is_true",
+                    OperandSpec(kind="indicator", name="is_fried_board"),
+                )
+            )
+            return leaves
+        if "连板" in c:
+            m_st = re.search(r"(\d+)\s*连板", c)
+            st_val = float(m_st.group(1)) if m_st else 2.0
+            leaves.append(
+                _leaf(
+                    f"连板天数 >= {int(st_val)}",
+                    "gte",
+                    OperandSpec(kind="indicator", name="limit_up_streak"),
+                    OperandSpec(kind="constant", value=st_val, param_key=f"streak_min_{idx}", param_title="最小连板天数"),
+                )
+            )
+            return leaves
+        if "锤子线" in c:
+            leaves.append(_leaf("锤子线形态", "is_true", OperandSpec(kind="indicator", name="is_hammer")))
+            return leaves
+        if "阳包阴" in c or "看涨吞没" in c:
+            leaves.append(_leaf("看涨吞没(阳包阴)", "is_true", OperandSpec(kind="indicator", name="is_bullish_engulfing")))
+            return leaves
+        if "反包" in c:
+            leaves.append(_leaf("反包阳线", "is_true", OperandSpec(kind="indicator", name="is_bullish_reversal")))
+            return leaves
         if "涨停" in c:
             leaves.append(
                 _leaf("触发涨停", "is_true", OperandSpec(kind="indicator", name="is_limit_up"))
@@ -470,6 +509,116 @@ class LocalRuleAdapter:
         if "跌停" in c:
             leaves.append(
                 _leaf("触发跌停", "is_true", OperandSpec(kind="indicator", name="is_limit_down"))
+            )
+            return leaves
+
+        # 6b. ATR / ADX / MFI / CCI / 乖离率 / 波动率 / 量价相关 / 市场情绪
+        if "atr" in low:
+            val = _extract_num(c, 3.0)
+            op = "lte" if any(k in c for k in ("小于", "低于")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"ATR波动率 {'<=' if op == 'lte' else '>='} {val}%",
+                    op,
+                    OperandSpec(kind="indicator", name="atr_pct", params={"window": 14}),
+                    OperandSpec(kind="constant", value=val, param_key=f"atr_pct_{idx}", param_title="ATR波动率阈值(%)"),
+                )
+            )
+            return leaves
+        if "adx" in low:
+            val = _extract_num(c, 20.0)
+            op = "lte" if any(k in c for k in ("小于", "低于")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"ADX趋势强度 {'<=' if op == 'lte' else '>='} {val}",
+                    op,
+                    OperandSpec(kind="indicator", name="adx", params={"window": 14}),
+                    OperandSpec(kind="constant", value=val, param_key=f"adx_{idx}", param_title="ADX趋势强度阈值"),
+                )
+            )
+            return leaves
+        if "mfi" in low:
+            val = _extract_num(c, 50.0)
+            op = "lte" if any(k in c for k in ("小于", "低于", "超卖")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"MFI资金流 {'<=' if op == 'lte' else '>='} {val}",
+                    op,
+                    OperandSpec(kind="indicator", name="mfi", params={"window": 14}),
+                    OperandSpec(kind="constant", value=val, param_key=f"mfi_{idx}", param_title="MFI阈值"),
+                )
+            )
+            return leaves
+        if "cci" in low:
+            val = _extract_num(c, 100.0)
+            op = "lte" if any(k in c for k in ("小于", "低于", "超卖")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"CCI {'<=' if op == 'lte' else '>='} {val}",
+                    op,
+                    OperandSpec(kind="indicator", name="cci", params={"window": 14}),
+                    OperandSpec(kind="constant", value=val, param_key=f"cci_{idx}", param_title="CCI阈值"),
+                )
+            )
+            return leaves
+        if "乖离率" in c or "bias" in low:
+            val = _extract_num(c, 5.0)
+            op = "lte" if any(k in c for k in ("小于", "低于")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"20日均线乖离率 {'<=' if op == 'lte' else '>='} {val}%",
+                    op,
+                    OperandSpec(kind="indicator", name="bias_n", params={"window": 20}),
+                    OperandSpec(kind="constant", value=val, param_key=f"bias_{idx}", param_title="乖离率阈值(%)"),
+                )
+            )
+            return leaves
+        if "波动率" in c:
+            val = _extract_num(c, 3.0)
+            op = "lte" if any(k in c for k in ("小于", "低于", "低波动")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"20日收益波动率 {'<=' if op == 'lte' else '>='} {val}%",
+                    op,
+                    OperandSpec(kind="indicator", name="volatility_n", params={"window": 20}),
+                    OperandSpec(kind="constant", value=val, param_key=f"vol_std_{idx}", param_title="波动率阈值(%)"),
+                )
+            )
+            return leaves
+        if "量价相关" in c:
+            val = _extract_num(c, 0.3)
+            op = "lte" if any(k in c for k in ("小于", "低于", "负相关")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"20日量价相关系数 {'<=' if op == 'lte' else '>='} {val}",
+                    op,
+                    OperandSpec(kind="indicator", name="corr_close_vol_n", params={"window": 20}),
+                    OperandSpec(kind="constant", value=val, param_key=f"corr_cv_{idx}", param_title="量价相关系数阈值"),
+                )
+            )
+            return leaves
+        if "市场上涨" in c or "上涨家数占比" in c:
+            val = _extract_num(c, 40.0)
+            op = "lte" if any(k in c for k in ("小于", "低于")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"全市场上涨家数占比 {'<=' if op == 'lte' else '>='} {val}%",
+                    op,
+                    OperandSpec(kind="indicator", name="mkt_adv_ratio"),
+                    OperandSpec(kind="constant", value=val, param_key=f"mkt_adv_{idx}", param_title="市场上涨占比阈值(%)"),
+                )
+            )
+            return leaves
+        if "市场涨停" in c:
+            val = _extract_num(c, 30.0)
+            op = "lte" if any(k in c for k in ("小于", "低于")) else "gte"
+            leaves.append(
+                _leaf(
+                    f"全市场涨停家数 {'<=' if op == 'lte' else '>='} {int(val)}",
+                    op,
+                    OperandSpec(kind="indicator", name="mkt_limit_up_cnt"),
+                    OperandSpec(kind="constant", value=val, param_key=f"mkt_lu_{idx}", param_title="市场涨停家数阈值"),
+                )
             )
             return leaves
 

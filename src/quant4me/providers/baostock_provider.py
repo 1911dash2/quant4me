@@ -162,7 +162,50 @@ def _fetch_daily_bars_sync(
                         "is_suspended": vol_lots <= 0,
                     }
                 )
-            return pl.DataFrame(parsed) if parsed else pl.DataFrame()
+            if not parsed:
+                return pl.DataFrame()
+
+            adj_factors: list[tuple[str, float]] = []
+            if not norm.endswith(".BJ"):
+                try:
+                    rs_adj = bs.query_adjust_factor(
+                        code=bs_code,
+                        start_date="1990-01-01",
+                        end_date=end_date.isoformat(),
+                    )
+                    if rs_adj.error_code == "0":
+                        fields = getattr(rs_adj, "fields", []) or []
+                        date_idx = fields.index("dividOperateDate") if "dividOperateDate" in fields else 1
+                        back_idx = fields.index("backAdjustFactor") if "backAdjustFactor" in fields else 3
+                        while rs_adj.next():
+                            arow = rs_adj.get_row_data()
+                            if not arow or len(arow) <= max(date_idx, back_idx):
+                                continue
+                            op_date = str(arow[date_idx] or "").strip()
+                            raw_back = str(arow[back_idx] or "").strip()
+                            if op_date and raw_back:
+                                try:
+                                    val = float(raw_back)
+                                    if val > 0:
+                                        adj_factors.append((op_date, val))
+                                except ValueError:
+                                    pass
+                        adj_factors.sort(key=lambda x: x[0])
+                except Exception:
+                    adj_factors = []
+
+            if adj_factors:
+                parsed.sort(key=lambda x: x["trade_date"])
+                af_idx = 0
+                cur_af = 1.0
+                for item in parsed:
+                    td_str = item["trade_date"].isoformat()
+                    while af_idx < len(adj_factors) and adj_factors[af_idx][0] <= td_str:
+                        cur_af = adj_factors[af_idx][1]
+                        af_idx += 1
+                    item["adj_factor"] = round(cur_af, 6)
+
+            return pl.DataFrame(parsed)
         finally:
             bs.logout()
 

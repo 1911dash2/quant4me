@@ -28,10 +28,12 @@
 ## 2. L3 / L4 因子算子与复合策略编排扩展
 
 ### 2.1 A股特色技术指标与形态算子 (`src/quant4me/factors/`)
-- **通用技术指标算子**：MACD（金叉/底背离）、KDJ、RSI、BOLL 布林带收口突破、ATR 波动率。
-- **A股特色涨跌停与结构算子**：
-  - 精确涨跌停判定（区分主板 10%、创业板/科创板 20%、北交所 30%、ST 5% 四舍五入边界）。
-  - 连板高度统计、反包阳线、N 日新高/新低突破、平台箱体横盘震荡识别。
+- **已落地（`FactorEngine` 五大类纯 Polars 因子体系）**：
+  - `technical.py`：均线/EMA、MACD、KDJ、RSI(6/14)、BOLL（含带宽与 `%B`）、ATR、ADX/DMI、CCI、WR、MFI、归一化 OBV、VWAP 偏离度（自动基于 `adj_factor` 双轨前复权消除除权断层）。
+  - `candlestick.py`：实体/上下影线占比、锤子线、看涨/看跌吞没、十字星、晨星、跳空缺口，以及精确 A 股主板 10% / 双创 20% / 北交 30% / ST 5% 涨跌停、连板天数、炸板、反包阳线与 N 日新高突破。
+  - `sentiment.py`：基于全市场横截面派生的上涨家数占比、涨跌比、涨停/跌停/炸板率、连板高度、站上 MA20 市场宽度、全市场量能比及个股超额收益（含单股切片自动读缓存防失真保护）。
+  - `timeseries.py` & `transforms.py`：多期动量/回撤、波动率、偏度/峰度、量价相关系数、换手率变异系数、Amihud 非流动性、均线乖离率、时序分位及同日横截面排名/标准化算子。
+- **后续可继续补充**：平台箱体横盘震荡识别、底背离/顶背离自动检测。
 
 ### 2.2 多策略共振组合器与横截面打分器 (`src/quant4me/strategies/`)
 - **Meta-Strategy（策略组合器）**：允许通过 YAML 定义“策略 A（放量） AND 策略 B（趋势多头）”，取交集降低假信号。
@@ -62,3 +64,23 @@
   - 支持同屏多图浏览（一次展示 4~6 只命中股票的缩略 K 线墙，快速人工肉眼筛形态）。
   - 在 K 线图叠加复盘笔记与买卖点标注存档。
   - 增加策略预设的新增、复制、重命名与删除管理界面。
+
+---
+
+## 5. 二期 TODO：机器学习因子排序管线 (`MLModelTrainer` & `LGBMRanker`)
+
+在现有 `FactorEngine` 五大类 OHLCV 因子（及可选 `valuation` / `commodity` 时点特征）与 `PortfolioBacktester` 基础上，二期可扩展完整的机器学习多因子排序流水线，且严格遵守 **`AGENTS.md` 零未来函数隔离原则**：
+
+1. **特征矩阵输入 (`FactorEngine`)**：
+   - 直接调用 `FactorEngine.compute_all(bars_df, stocks_df, context=context)` 一键生成无未来函数的百维级因子宽表；
+   - 如需加速重复训练实验，可新增可选 `data/factors/features.parquet` 缓存导出命令（与原始 `bars.parquet` 物理隔离，可随时全量重建）。
+2. **标签构造 (`src/quant4me/ml/label_builder.py`，严格隔离于训练/评估层)**：
+   - 仅允许在离线训练与评估层使用 `shift(-k)` 计算前瞻窗口表现，严禁反向导入 `strategies/` 或 `factors/`；
+   - 构造「**爆发力综合评分（Explosive Power Score）**」：综合未来 `T+1 ~ T+N` 窗口内的最大冲高收益、期末持有收益与最大回撤惩罚；
+   - 按每个 `trade_date` 横截面将连续评分离散化为 `N_BINS`（如 5 档或 10 档整数等级标签），消除大盘牛熊切换带来的收益均值漂移。
+3. **时间滚动训练与评估 (`src/quant4me/ml/trainer.py`)**：
+   - 采用严格的 **Walk-Forward 时间滚动切分**（`Train / Valid / Embargo / Test`，中间留出至少 `N` 个交易日隔离带防止跨期标签泄露）；
+   - 使用 `LGBMRanker` / `XGBRanker`（`lambdarank` 目标函数，以每日截面股票数量作为 `group`），输出样本外 `IC`、`RankIC`、`ICIR`、分层收益单调性与特征重要性分布，并将训练好的模型权重与特征签名持久化至 `data/models/`。
+4. **无缝策略推理与组合回测 (`src/quant4me/strategies/ml_ranker.py`)**：
+   - 实现继承 `BaseStrategy` 并标注 `@register_strategy` 的 `MLRankerStrategy`；
+   - 盘后选股或回测时，调用 `FactorEngine` 实时计算当期横截面特征、加载模型推理输出预测得分至标准 `score` 列，自动复用现有 `ScreeningService`（按 `score` 降序展示）、`SignalEvaluator` 与 `PortfolioBacktester`（每日按 `score` 降序买入 Top-K 持仓并评估净值曲线与夏普比率）。

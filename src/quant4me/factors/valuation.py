@@ -48,6 +48,7 @@ def attach_valuation_features_asof(
         right_on="_val_date",
         by="symbol",
         strategy="backward",
+        check_sortedness=False,
     ).sort(["symbol", "trade_date"])
 
     stale_expr = (pl.col("trade_date") - pl.col("_val_date")).dt.total_days()

@@ -13,10 +13,48 @@ def _pascal_case(sid: str) -> str:
     return "".join(p[:1].upper() + p[1:] for p in parts) or "LabStrategy"
 
 
+_CANDLESTICK_DIRECT_COLS = {
+    "limit_up_streak",
+    "is_fried_board",
+    "is_hammer",
+    "is_bullish_engulfing",
+    "is_bullish_reversal",
+    "upper_shadow_ratio",
+    "lower_shadow_ratio",
+}
+
+_SENTIMENT_DIRECT_COLS = {
+    "mkt_adv_ratio",
+    "mkt_limit_up_cnt",
+    "excess_ret_1d",
+}
+
+
 def _emit_indicator_code(op: OperandSpec, col_name: str, lines: list[str], emitted: set[str]) -> str:
     name = op.name or ""
     p = op.params or {}
-    if name in {"close", "open", "high", "low", "pct_chg", "volume", "amount", "turnover", "pe_ttm", "pb_mrq", "ps_ttm", "pcf_ttm", "total_mv", "circ_mv"}:
+    if name in {
+        "close",
+        "open",
+        "high",
+        "low",
+        "pct_chg",
+        "volume",
+        "amount",
+        "turnover",
+        "pe_ttm",
+        "pb_mrq",
+        "ps_ttm",
+        "pcf_ttm",
+        "total_mv",
+        "circ_mv",
+        *_SENTIMENT_DIRECT_COLS,
+    }:
+        return name
+    if name in _CANDLESTICK_DIRECT_COLS:
+        if "_candlestick_loaded" not in emitted:
+            lines.append("        df = with_candlestick_factors(df, adjust_prices=True)")
+            emitted.add("_candlestick_loaded")
         return name
     if col_name in emitted:
         return col_name
@@ -108,6 +146,67 @@ def _emit_indicator_code(op: OperandSpec, col_name: str, lines: list[str], emitt
         lines.append(f"        df = df.with_columns(is_limit_up_expr().alias({col_name!r}))")
     elif name == "is_limit_down":
         lines.append(f"        df = df.with_columns(is_limit_down_expr().alias({col_name!r}))")
+    elif name == "boll_pct_b":
+        w = int(p.get("window", 20))
+        ns = float(p.get("num_std", 2.0))
+        tag = str(ns).replace(".", "p")
+        actual = f"_boll_pct_b_{w}_{tag}"
+        if actual not in emitted:
+            lines.append(f"        df, _ = ensure_boll_pct_b_col(df, window={w}, num_std={ns})")
+            emitted.add(actual)
+        return actual
+    elif name == "atr_pct":
+        w = int(p.get("window", 14))
+        actual = f"_atr_pct_{w}"
+        if actual not in emitted:
+            lines.append(f"        df, _ = ensure_atr_cols(df, window={w})")
+            emitted.update({f"_atr_{w}", actual})
+        return actual
+    elif name == "adx":
+        w = int(p.get("window", 14))
+        actual = f"_adx_{w}"
+        if actual not in emitted:
+            lines.append(f"        df, _ = ensure_adx_cols(df, window={w})")
+            emitted.update({f"_plus_di_{w}", f"_minus_di_{w}", actual})
+        return actual
+    elif name == "cci":
+        w = int(p.get("window", 14))
+        actual = f"_cci_{w}"
+        if actual not in emitted:
+            lines.append(f"        df, _ = ensure_cci_cols(df, window={w})")
+            emitted.add(actual)
+        return actual
+    elif name == "mfi":
+        w = int(p.get("window", 14))
+        actual = f"_mfi_{w}"
+        if actual not in emitted:
+            lines.append(f"        df, _ = ensure_mfi_cols(df, window={w})")
+            emitted.add(actual)
+        return actual
+    elif name == "wr":
+        w = int(p.get("window", 14))
+        actual = f"_wr_{w}"
+        if actual not in emitted:
+            lines.append(f"        df, _ = ensure_wr_cols(df, window={w})")
+            emitted.add(actual)
+        return actual
+    elif name == "obv_norm":
+        w = int(p.get("window", 20))
+        actual = f"_obv_norm_{w}"
+        if actual not in emitted:
+            lines.append(f"        df, _ = ensure_obv_cols(df, window={w})")
+            emitted.add(actual)
+        return actual
+    elif name == "vwap_bias":
+        lines.append(f"        df = df.with_columns(vwap_bias_pct_expr().alias({col_name!r}))")
+    elif name == "volatility_n":
+        lines.append(f"        df = df.with_columns(volatility_n_expr(window={int(p.get('window', 20))}).alias({col_name!r}))")
+    elif name == "ret_skew_n":
+        lines.append(f"        df = df.with_columns(ret_skew_n_expr(window={int(p.get('window', 20))}).alias({col_name!r}))")
+    elif name == "corr_close_vol_n":
+        lines.append(f"        df = df.with_columns(corr_close_vol_n_expr(window={int(p.get('window', 20))}).alias({col_name!r}))")
+    elif name == "bias_n":
+        lines.append(f"        df = df.with_columns(bias_n_expr(window={int(p.get('window', 20))}).alias({col_name!r}))")
     emitted.add(col_name)
     return col_name
 
@@ -115,7 +214,24 @@ def _emit_indicator_code(op: OperandSpec, col_name: str, lines: list[str], emitt
 def _ind_col_key(op: OperandSpec) -> str:
     params = op.params or {}
     name = op.name or ""
-    if name in {"close", "open", "high", "low", "pct_chg", "volume", "amount", "turnover", "pe_ttm", "pb_mrq", "ps_ttm", "pcf_ttm", "total_mv", "circ_mv"}:
+    if name in {
+        "close",
+        "open",
+        "high",
+        "low",
+        "pct_chg",
+        "volume",
+        "amount",
+        "turnover",
+        "pe_ttm",
+        "pb_mrq",
+        "ps_ttm",
+        "pcf_ttm",
+        "total_mv",
+        "circ_mv",
+        *_CANDLESTICK_DIRECT_COLS,
+        *_SENTIMENT_DIRECT_COLS,
+    }:
         return name
     parts = [f"{k}_{str(v).replace('.', 'p')}" for k, v in sorted(params.items())]
     return f"_ind_{name}" + (f"_{'_'.join(parts)}" if parts else "")
@@ -199,7 +315,9 @@ def render_standalone_strategy_py(
     cls_prefix = _pascal_case(sid)
     param_cls = f"{cls_prefix}Params"
     strat_cls = f"{cls_prefix}Strategy"
-    needs_val = "valuation" in dsl.required_domains()
+    req_domains = dsl.required_domains()
+    needs_val = "valuation" in req_domains
+    needs_sent = "sentiment" in req_domains
     tunable = dsl.extract_tunable_params()
 
     param_fields: list[str] = []
@@ -222,13 +340,18 @@ def render_standalone_strategy_py(
     counter = [0]
     mask_col = _emit_group(dsl.root, body_lines, emitted, counter)
 
+    extra_blocks: list[str] = []
     if needs_val:
-        val_block = (
+        extra_blocks.append(
             "        val_bars = context.valuation_bars if context is not None else None\n"
             "        df = attach_valuation_features_asof(df, val_bars)"
         )
-    else:
-        val_block = ""
+    if needs_sent:
+        extra_blocks.append(
+            "        mkt_sent = context.resolve_market_sentiment() if context is not None else None\n"
+            "        df = with_sentiment_factors(df, market_sentiment_df=mkt_sent)"
+        )
+    val_block = "\n".join(extra_blocks)
 
     if mask_col is None:
         filter_block = "        return df.head(0)"
@@ -251,16 +374,25 @@ import polars as pl
 from pydantic import BaseModel, Field
 
 from quant4me.core.models import StrategyContext, UniverseConfig
+from quant4me.factors.candlestick import with_candlestick_factors
+from quant4me.factors.sentiment import with_sentiment_factors
 from quant4me.factors.technical import (
     amount_yi_expr,
     amplitude_expr,
     cross_down_col_expr,
     cross_up_col_expr,
     ema_expr,
+    ensure_adx_cols,
+    ensure_atr_cols,
     ensure_boll_cols,
+    ensure_boll_pct_b_col,
+    ensure_cci_cols,
     ensure_kdj_cols,
     ensure_macd_cols,
+    ensure_mfi_cols,
+    ensure_obv_cols,
     ensure_rsi_cols,
+    ensure_wr_cols,
     high_n_expr,
     is_limit_down_expr,
     is_limit_up_expr,
@@ -271,8 +403,15 @@ from quant4me.factors.technical import (
     ret_n_expr,
     vol_ma_expr,
     vol_ratio_expr,
+    vwap_bias_pct_expr,
     wrap_temporal_col_expr,
 )
+from quant4me.factors.timeseries import (
+    corr_close_vol_n_expr,
+    ret_skew_n_expr,
+    volatility_n_expr,
+)
+from quant4me.factors.transforms import bias_n_expr
 from quant4me.factors.valuation import attach_valuation_features_asof
 from quant4me.strategies.base import BaseStrategy
 from quant4me.strategies.registry import register_strategy

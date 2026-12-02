@@ -32,6 +32,8 @@ def normalize_strategy_signals_df(df: pl.DataFrame) -> pl.DataFrame:
         exprs.append(col_expr.alias("trigger_volume"))
     if "volume_ratio" not in df.columns:
         exprs.append(pl.lit(0.0).cast(pl.Float64).alias("volume_ratio"))
+    if "score" not in df.columns:
+        exprs.append(pl.lit(0.0).cast(pl.Float64).alias("score"))
     return df.with_columns(exprs) if exprs else df
 
 

@@ -818,6 +818,17 @@
             <input type="date" id="kmEndDate" style="width:128px;padding:4px 6px;" />
             <button type="button" class="btn" id="kmApplyRangeBtn" style="padding:5px 8px;">刷新</button>
           </div>
+          <div class="seg" id="kmOverlaySeg">
+            <button type="button" data-overlay="ma" class="active">MA</button>
+            <button type="button" data-overlay="boll">BOLL</button>
+            <button type="button" data-overlay="none">裸K</button>
+          </div>
+          <div class="seg" id="kmSubIndSeg">
+            <button type="button" data-subind="macd" class="active">MACD</button>
+            <button type="button" data-subind="rsi">RSI</button>
+            <button type="button" data-subind="kdj">KDJ</button>
+            <button type="button" data-subind="none">仅量能</button>
+          </div>
           <div class="seg">
             <button type="button" id="adjNoneBtn">不复权</button>
             <button type="button" id="adjQfqBtn" class="active">前复权</button>
@@ -827,7 +838,7 @@
       </div>
       <div id="kmSignalStrip" style="padding:8px 18px;border-bottom:1px solid var(--border);display:flex;gap:6px;flex-wrap:wrap;max-height:76px;overflow-y:auto;background:var(--panel2);"></div>
       <div class="canvas-wrap">
-        <canvas id="klineCanvas" width="1020" height="536"></canvas>
+        <canvas id="klineCanvas" width="1020" height="580"></canvas>
         <div class="kline-tip" id="klineTip"></div>
       </div>
       <div id="kmCommodityPanel" class="hidden" style="padding:10px 18px 14px;border-top:1px solid var(--border);background:var(--panel2);">
@@ -864,6 +875,8 @@
       klineAdjust: "qfq",
       klinePeriod: "day",
       klineRangeMode: "125",
+      klineOverlay: "ma",
+      klineSubInd: "macd",
       klineData: null,
       klineViewStart: 0,
       klineViewEnd: 0,
@@ -1798,7 +1811,7 @@
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const W = Math.max(600, rect.width || 1000);
-      const H = 536;
+      const H = 580;
       canvas.width = W * dpr;
       canvas.height = H * dpr;
       ctx.scale(dpr, dpr);
@@ -1823,15 +1836,33 @@
       const signalByDate = new Map(allSignals.map((s) => [s.trade_date, s]));
       const anchorDatesSet = new Set(allSignals.map((s) => s.anchor_date));
 
-      const padL = 56, padR = 16, padT = 32, priceH = 282, gapY = 28, volH = 104, miniTop = 482, miniH = 26;
+      const overlayMode = state.klineOverlay || "ma";
+      const subMode = state.klineSubInd || "macd";
+      const hasSub = subMode !== "none";
+
+      const padL = 56, padR = 16, padT = 30;
+      const priceH = hasSub ? 236 : 310;
+      const gapY = 20;
+      const volH = hasSub ? 78 : 118;
+      const subGap = 24;
+      const subH = hasSub ? 98 : 0;
+      const miniTop = 528, miniH = 24;
       const chartW = W - padL - padR;
       const step = chartW / bars.length;
       const bodyW = Math.max(1.5, Math.min(14, step * 0.65));
 
       let minP = Infinity, maxP = -Infinity, maxV = 1;
       bars.forEach((b) => {
-        minP = Math.min(minP, b.low, b.ma5 ?? b.low, b.ma10 ?? b.low, b.ma20 ?? b.low);
-        maxP = Math.max(maxP, b.high, b.ma5 ?? b.high, b.ma10 ?? b.high, b.ma20 ?? b.high);
+        if (overlayMode === "ma") {
+          minP = Math.min(minP, b.low, b.ma5 ?? b.low, b.ma10 ?? b.low, b.ma20 ?? b.low, b.ma60 ?? b.low);
+          maxP = Math.max(maxP, b.high, b.ma5 ?? b.high, b.ma10 ?? b.high, b.ma20 ?? b.high, b.ma60 ?? b.high);
+        } else if (overlayMode === "boll") {
+          minP = Math.min(minP, b.low, b.boll_lower ?? b.low);
+          maxP = Math.max(maxP, b.high, b.boll_upper ?? b.high);
+        } else {
+          minP = Math.min(minP, b.low);
+          maxP = Math.max(maxP, b.high);
+        }
         maxV = Math.max(maxV, b.volume);
       });
       const pSpan = Math.max(0.01, maxP - minP);
@@ -1840,6 +1871,8 @@
       const yPrice = (p) => padT + ((maxP - p) / (maxP - minP)) * priceH;
       const volTop = padT + priceH + gapY;
       const yVol = (v) => volTop + volH - (v / (maxV * 1.15)) * volH;
+      const subTop = volTop + volH + subGap;
+      const bottomAxisY = hasSub ? (subTop + subH) : (volTop + volH);
 
       // Grid lines & price axis
       ctx.strokeStyle = "#1e293b";
@@ -1878,26 +1911,106 @@
 
         if (i % Math.max(1, Math.floor(bars.length / 6)) === 0 || i === bars.length - 1) {
           ctx.fillStyle = "#64748b";
-          ctx.fillText(b.trade_date.slice(2), Math.min(W - 65, cx - 20), volTop + volH + 16);
+          ctx.fillText(b.trade_date.slice(2), Math.min(W - 65, cx - 20), bottomAxisY + 15);
         }
       });
 
-      // MAs
-      const drawMa = (key, color) => {
+      // Overlay lines (MA or BOLL)
+      const drawLineSeries = (key, color, yMapper) => {
         ctx.strokeStyle = color; ctx.lineWidth = 1.3; ctx.beginPath();
         let started = false;
         bars.forEach((b, i) => {
           const v = b[key];
           if (v == null) return;
           const x = padL + i * step + step / 2;
-          const y = yPrice(v);
+          const y = yMapper(v);
           if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
         });
         ctx.stroke(); ctx.lineWidth = 1;
       };
-      drawMa("ma5", "#facc15");
-      drawMa("ma10", "#38bdf8");
-      drawMa("ma20", "#c084fc");
+      if (overlayMode === "ma") {
+        drawLineSeries("ma5", "#facc15", yPrice);
+        drawLineSeries("ma10", "#38bdf8", yPrice);
+        drawLineSeries("ma20", "#c084fc", yPrice);
+        drawLineSeries("ma60", "#fb923c", yPrice);
+      } else if (overlayMode === "boll") {
+        drawLineSeries("boll_upper", "#f59e0b", yPrice);
+        drawLineSeries("boll_mid", "#38bdf8", yPrice);
+        drawLineSeries("boll_lower", "#c084fc", yPrice);
+      }
+
+      // 3rd Pane Sub-indicator (MACD / RSI / KDJ)
+      if (hasSub) {
+        ctx.strokeStyle = "#1e293b";
+        ctx.beginPath(); ctx.moveTo(padL, subTop); ctx.lineTo(W - padR, subTop); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(padL, subTop + subH); ctx.lineTo(W - padR, subTop + subH); ctx.stroke();
+
+        let sMin = Infinity, sMax = -Infinity;
+        if (subMode === "macd") {
+          bars.forEach((b) => {
+            [b.macd_dif, b.macd_dea, b.macd_hist].forEach((v) => {
+              if (v != null) { sMin = Math.min(sMin, v); sMax = Math.max(sMax, v); }
+            });
+          });
+          if (!Number.isFinite(sMin)) { sMin = -1; sMax = 1; }
+          const absMax = Math.max(0.05, Math.abs(sMin), Math.abs(sMax)) * 1.15;
+          sMin = -absMax; sMax = absMax;
+          const ySub = (v) => subTop + ((sMax - v) / (sMax - sMin)) * subH;
+          const yZero = ySub(0);
+          ctx.strokeStyle = "#334155";
+          ctx.beginPath(); ctx.moveTo(padL, yZero); ctx.lineTo(W - padR, yZero); ctx.stroke();
+          bars.forEach((b, i) => {
+            if (b.macd_hist == null) return;
+            const cx = padL + i * step + step / 2;
+            const yh = ySub(b.macd_hist);
+            ctx.fillStyle = b.macd_hist >= 0 ? "#ef4444" : "#22c55e";
+            ctx.fillRect(cx - bodyW / 2, Math.min(yh, yZero), bodyW, Math.max(1, Math.abs(yh - yZero)));
+          });
+          drawLineSeries("macd_dif", "#facc15", ySub);
+          drawLineSeries("macd_dea", "#38bdf8", ySub);
+          ctx.font = "10px monospace"; ctx.fillStyle = "#94a3b8";
+          ctx.fillText("MACD", 6, subTop + 12);
+          ctx.fillText(sMax.toFixed(2), 6, subTop + 24);
+          ctx.fillText(sMin.toFixed(2), 6, subTop + subH - 2);
+        } else if (subMode === "rsi") {
+          sMin = 0; sMax = 100;
+          const ySub = (v) => subTop + ((sMax - v) / (sMax - sMin)) * subH;
+          [30, 70].forEach((lvl) => {
+            const yg = ySub(lvl);
+            ctx.strokeStyle = "#334155"; ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.moveTo(padL, yg); ctx.lineTo(W - padR, yg); ctx.stroke();
+            ctx.setLineDash([]);
+          });
+          drawLineSeries("rsi_6", "#facc15", ySub);
+          drawLineSeries("rsi_14", "#c084fc", ySub);
+          ctx.font = "10px monospace"; ctx.fillStyle = "#94a3b8";
+          ctx.fillText("RSI(6/14)", 4, subTop + 12);
+          ctx.fillText("70", 24, ySub(70) + 3);
+          ctx.fillText("30", 24, ySub(30) + 3);
+        } else if (subMode === "kdj") {
+          bars.forEach((b) => {
+            [b.kdj_k, b.kdj_d, b.kdj_j].forEach((v) => {
+              if (v != null) { sMin = Math.min(sMin, v); sMax = Math.max(sMax, v); }
+            });
+          });
+          sMin = Number.isFinite(sMin) ? Math.min(0, sMin - 5) : 0;
+          sMax = Number.isFinite(sMax) ? Math.max(100, sMax + 5) : 100;
+          const ySub = (v) => subTop + ((sMax - v) / Math.max(1, sMax - sMin)) * subH;
+          [20, 80].forEach((lvl) => {
+            const yg = ySub(lvl);
+            ctx.strokeStyle = "#334155"; ctx.setLineDash([3, 3]);
+            ctx.beginPath(); ctx.moveTo(padL, yg); ctx.lineTo(W - padR, yg); ctx.stroke();
+            ctx.setLineDash([]);
+          });
+          drawLineSeries("kdj_k", "#facc15", ySub);
+          drawLineSeries("kdj_d", "#38bdf8", ySub);
+          drawLineSeries("kdj_j", "#f472b6", ySub);
+          ctx.font = "10px monospace"; ctx.fillStyle = "#94a3b8";
+          ctx.fillText("KDJ(9,3,3)", 4, subTop + 12);
+          ctx.fillText("80", 24, ySub(80) + 3);
+          ctx.fillText("20", 24, ySub(20) + 3);
+        }
+      }
 
       // Mark ALL interval anchor & trigger signals
       const sig = state.activeSignal || {};
@@ -1953,9 +2066,15 @@
 
       // Legend + Period/Viewport indicator
       ctx.font = "11px sans-serif";
-      [["MA5", "#facc15"], ["MA10", "#38bdf8"], ["MA20", "#c084fc"]].forEach(([lbl, col], i) => {
+      const legendItems =
+        overlayMode === "ma"
+          ? [["MA5", "#facc15"], ["MA10", "#38bdf8"], ["MA20", "#c084fc"], ["MA60", "#fb923c"]]
+          : overlayMode === "boll"
+            ? [["BOLL上轨", "#f59e0b"], ["中轨", "#38bdf8"], ["下轨", "#c084fc"]]
+            : [["裸K", "#94a3b8"]];
+      legendItems.forEach(([lbl, col], i) => {
         ctx.fillStyle = col;
-        ctx.fillText(lbl, padL + i * 52, 16);
+        ctx.fillText(lbl, padL + i * 62, 16);
       });
       const pTitle = PERIOD_LABELS[state.klinePeriod || "day"] || "日K";
       ctx.fillStyle = "#94a3b8";
@@ -1997,7 +2116,7 @@
         const cx = padL + hoverIdx * step + step / 2;
         ctx.strokeStyle = "rgba(148,163,184,0.45)";
         ctx.setLineDash([4, 4]);
-        ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, volTop + volH); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(cx, padT); ctx.lineTo(cx, bottomAxisY); ctx.stroke();
         ctx.setLineDash([]);
         const tip = $("klineTip");
         tip.style.display = "block";
@@ -2006,10 +2125,20 @@
         const sigNote = hitS
           ? `<div style="margin-top:4px;padding-top:4px;border-top:1px solid #334155;color:#fcd34d;">★ 触发: ${hitS.matched_rule} (T=${hitS.anchor_date})<br/>T+1: ${hitS.fwd_ret_1 ?? "-"}% · T+3: ${hitS.fwd_ret_3 ?? "-"}% · T+5: ${hitS.fwd_ret_5 ?? "-"}% · T+10: ${hitS.fwd_ret_10 ?? "-"}%</div>`
           : (anchorDatesSet.has(b.trade_date) ? `<div style="margin-top:3px;color:#f59e0b;">● 某次异动基准日 T</div>` : "");
+        const ovNote = overlayMode === "boll"
+          ? `<div style="color:#94a3b8;">BOLL 上 ${b.boll_upper ?? "-"} · 中 ${b.boll_mid ?? "-"} · 下 ${b.boll_lower ?? "-"}</div>`
+          : (overlayMode === "ma" ? `<div style="color:#94a3b8;">MA5 ${b.ma5 ?? "-"} · MA10 ${b.ma10 ?? "-"} · MA20 ${b.ma20 ?? "-"}</div>` : "");
+        const subNote = subMode === "macd"
+          ? `<div style="color:#cbd5e1;">MACD DIF ${b.macd_dif ?? "-"} · DEA ${b.macd_dea ?? "-"} · 柱 ${b.macd_hist ?? "-"}</div>`
+          : (subMode === "rsi"
+            ? `<div style="color:#cbd5e1;">RSI6 ${b.rsi_6 ?? "-"} · RSI14 ${b.rsi_14 ?? "-"}</div>`
+            : (subMode === "kdj" ? `<div style="color:#cbd5e1;">K ${b.kdj_k ?? "-"} · D ${b.kdj_d ?? "-"} · J ${b.kdj_j ?? "-"}</div>` : ""));
         tip.innerHTML = `
           <div><b>${b.trade_date}</b> (${pTitle})</div>
           <div>开 ${b.open.toFixed(2)} 高 ${b.high.toFixed(2)} 低 ${b.low.toFixed(2)} 收 ${b.close.toFixed(2)}</div>
           <div>涨幅 <span class="${cls}">${b.pct_chg > 0 ? "+" : ""}${b.pct_chg.toFixed(2)}%</span> · 量 ${(b.volume / 10000).toFixed(2)}万手 · 额 ${(b.amount / 1e8).toFixed(2)}亿</div>
+          ${ovNote}
+          ${subNote}
           ${sigNote}
         `;
       } else {
@@ -2039,7 +2168,7 @@
       const y = e.clientY - rect.top;
       const padL = 56, padR = 16;
       const chartW = Math.max(1, rect.width - padL - padR);
-      if (y >= 476) {
+      if (y >= 520) {
         const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left - padL) / chartW));
         const span = Math.max(12, state.klineViewEnd - state.klineViewStart);
         let ns = Math.round(ratio * allBars.length - span / 2);
@@ -2122,6 +2251,24 @@
     };
     $("kmApplyRangeBtn").onclick = () => loadAndDrawKline();
 
+    document.querySelectorAll("#kmOverlaySeg button").forEach((b) => {
+      b.onclick = () => {
+        state.klineOverlay = b.dataset.overlay || "ma";
+        document.querySelectorAll("#kmOverlaySeg button").forEach((x) => {
+          x.classList.toggle("active", x.dataset.overlay === state.klineOverlay);
+        });
+        drawKlineCanvas(null);
+      };
+    });
+    document.querySelectorAll("#kmSubIndSeg button").forEach((b) => {
+      b.onclick = () => {
+        state.klineSubInd = b.dataset.subind || "macd";
+        document.querySelectorAll("#kmSubIndSeg button").forEach((x) => {
+          x.classList.toggle("active", x.dataset.subind === state.klineSubInd);
+        });
+        drawKlineCanvas(null);
+      };
+    });
     $("adjNoneBtn").onclick = async () => {
       state.klineAdjust = "none";
       $("adjNoneBtn").classList.add("active");

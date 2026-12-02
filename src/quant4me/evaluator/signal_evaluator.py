@@ -14,15 +14,40 @@ from quant4me.core.models import (
     HorizonStat,
     KlinePeriod,
     MonthlySignalCount,
+    StrategyContext,
     UniverseConfig,
     normalize_symbol,
 )
 from quant4me.core.resample import resample_stock_bars_df
+from quant4me.factors.sentiment import compute_market_sentiment_daily
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.base import BaseStrategy
 from quant4me.strategies.registry import get_strategy_cls
 
 HORIZONS = (1, 3, 5, 10)
+
+
+def attach_market_sentiment_getter(
+    repo: MarketRepository, context: StrategyContext
+) -> StrategyContext:
+    """Attach a lazy mtime-cached full-market sentiment loader onto StrategyContext."""
+
+    def _load() -> pl.DataFrame:
+        mtime = repo.bars_mtime_ns()
+        cached = repo._runtime_cache.get("market_sentiment")
+        if cached is not None and cached[0] == mtime:
+            return cached[1]
+        full_bars = repo.load_bars()
+        sent = (
+            compute_market_sentiment_daily(full_bars)
+            if full_bars.is_empty()
+            else compute_market_sentiment_daily(full_bars, repo.load_stocks())
+        )
+        repo._runtime_cache["market_sentiment"] = (mtime, sent)
+        return sent
+
+    context.market_sentiment_getter = _load
+    return context
 
 
 def _compute_forward_returns(bars_df: pl.DataFrame) -> pl.DataFrame:
@@ -71,6 +96,7 @@ def _rows_to_signal_records(df: pl.DataFrame) -> list[HistoricalSignalRecord]:
             fwd_ret_3=float(r["fwd_ret_3"]) if r.get("fwd_ret_3") is not None else None,
             fwd_ret_5=float(r["fwd_ret_5"]) if r.get("fwd_ret_5") is not None else None,
             fwd_ret_10=float(r["fwd_ret_10"]) if r.get("fwd_ret_10") is not None else None,
+            score=round(float(r.get("score") or 0.0), 2),
         )
         for r in df.iter_rows(named=True)
     ]
@@ -134,7 +160,9 @@ class SignalEvaluator:
 
         active = _compute_forward_returns(bars_df)
 
-        context = self.repo.build_strategy_context()
+        context = attach_market_sentiment_getter(
+            self.repo, self.repo.build_strategy_context()
+        )
         signals_df = strategy.run_scan(
             bars_df=bars_df,
             stocks_df=stocks_df,
@@ -227,7 +255,9 @@ class SignalEvaluator:
             for r in monthly_df.iter_rows(named=True)
         ]
 
-        recent_df = enriched.sort(["trade_date", "volume_ratio"], descending=[True, True]).head(limit)
+        recent_df = enriched.sort(
+            ["trade_date", "score", "volume_ratio"], descending=[True, True, True]
+        ).head(limit)
         recent_signals = _rows_to_signal_records(recent_df)
 
         return EvaluateResponse(
@@ -304,7 +334,9 @@ class SignalEvaluator:
         )
 
         active = _compute_forward_returns(eval_bars)
-        context = self.repo.build_strategy_context()
+        context = attach_market_sentiment_getter(
+            self.repo, self.repo.build_strategy_context()
+        )
         signals_df = strategy.run_scan(
             bars_df=eval_bars,
             stocks_df=stock_meta,

@@ -6,6 +6,9 @@
 
 ## 2026-12-02
 
+- **五大类纯 Polars OHLCV `FactorEngine` 因子引擎与复权双轨**：新增 `core/indicators.py`、`factors/candlestick.py`、`sentiment.py`、`timeseries.py`、`transforms.py`、`engine.py`（`FactorEngine`）并扩展 `technical.py`（覆盖技术指标、K线形态与A股涨跌停/连板/炸板、全市场横截面情绪、时序统计与截面排名共百余维特征）；实现「前复权算技术/时序指标 + 原始价算涨跌停」双轨保护、补齐 BaoStock `query_adjust_factor` 真实复权因子同步，并在选股/回测/K线重算链路中挂载基于文件 mtime 缓存的全市场情绪上下文以防单股切片失真。
+- **多因子示范策略、`score` 综合排序与策略工坊指标同步**：新增 `boll_squeeze_breakout`（布林收口蓄势突破）与 `pullback_resonance`（多头缩量回踩+RSI/MACD共振）策略；日线选股回溯窗口扩充至 400 日历日并打通选股/评估/组合回测的 `score` 优先排序；同步将 ATR/ADX/CCI/MFI/WR/OBV/VWAP偏离/炸板/连板/锤子线/阳包阴/反包/波动率/量价相关/市场情绪等 22 项新指标注册进 `strategy_lab/` DSL、编译器、独立代码生成器及本地规则解析引擎。
+- **双端 K 线看盘三栏副图升级与 ML 二期规划**：扩展 `get_stock_kline` 输出 `BOLL`、`MACD`、`RSI(6/14)` 与 `KDJ` 指标，升级 React 端 `StockKlineModal.tsx` 与内置零构建看板 `index.html` 为「主图(`MA`/`BOLL`/`裸K`) + 成交量 `VOL` + 技术副图(`MACD`/`RSI`/`KDJ`)」三栏联动视图；并在 `docs/ROADMAP.md` 补充二期 `MLModelTrainer`（爆发力评分 + 横截面分档 + `LGBMRanker`）规划蓝图。
 - **新增 AI「策略工坊 (Strategy Lab)」全链路能力**：新增 `strategy_lab/`（多模型 OpenAI/Anthropic 适配器 + 免 Key 本地规则解析引擎、JSON DSL 编译与独立 `BaseStrategy` 代码生成器）、`portfolio_backtester.py`（次日开盘买入、持仓上限、止盈止损、佣金/印花税/滑点与沪深300基准对比）及双端「策略工坊」页面与 `quant4me lab` CLI。
 - **两阶段数据充足性校验与按需估值/指数同步**：新增独立 `data/valuation/valuation.parquet`（`pe_ttm/pb_mrq/ps_ttm/pcf_ttm/total_mv/circ_mv`）与 `data/daily/index_bars.parquet`，通过 BaoStock 按需补齐回测池估值与基准指数并自动复检解锁；对财报、资金流、北向、概念等暂不支持条件给出缺失提示与一键剥离重生成。
 - **第三方实验区隔离与主模块一键吸收**：生成的实验策略以 `<id>.json` + 纯独立 `<id>.py` 保存在 `lab_strategies/`，支持 `lab.enable_in_main` 开关挂载以及 Web 一键「吸收进主模块」/ CLI `quant4me lab promote <id>` 热合入 `src/quant4me/strategies/`。

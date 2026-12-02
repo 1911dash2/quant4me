@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import math
 import os
 import threading
 from pathlib import Path
@@ -11,6 +12,7 @@ import duckdb
 import polars as pl
 import yaml
 
+from quant4me.core.indicators import with_kline_chart_indicators
 from quant4me.core.models import (
     BOARD_LABELS,
     CommodityStockLink,
@@ -122,7 +124,14 @@ class MarketRepository:
         self.commodity_bars_path = self.daily_dir / "commodity_bars.parquet"
         self.duckdb_path = self.data_dir / "quant4me.duckdb"
         self._lock = threading.RLock()
+        self._runtime_cache: dict[str, Any] = {}
         self._ensure_dirs_and_tables()
+
+    def bars_mtime_ns(self) -> int:
+        with self._lock:
+            if not self.bars_path.exists():
+                return 0
+            return self.bars_path.stat().st_mtime_ns
 
     def _ensure_dirs_and_tables(self) -> None:
         self.meta_dir.mkdir(parents=True, exist_ok=True)
@@ -695,12 +704,7 @@ class MarketRepository:
         if df.is_empty():
             return {"stock": stock_info, "adjust": adjust, "period": period, "bars": []}
 
-        df = df.sort("trade_date").with_columns(
-            pl.col("close").rolling_mean(window_size=5).round(2).alias("ma5"),
-            pl.col("close").rolling_mean(window_size=10).round(2).alias("ma10"),
-            pl.col("close").rolling_mean(window_size=20).round(2).alias("ma20"),
-            pl.col("close").rolling_mean(window_size=60).round(2).alias("ma60"),
-        )
+        df = with_kline_chart_indicators(df)
 
         if start_date:
             sd = dt.date.fromisoformat(start_date)
@@ -727,6 +731,12 @@ class MarketRepository:
         else:
             df = df.tail(limit)
 
+        def _opt_round(val: Any, ndigits: int = 2) -> float | None:
+            if val is None:
+                return None
+            f = float(val)
+            return None if math.isnan(f) else round(f, ndigits)
+
         bars = []
         for row in df.iter_rows(named=True):
             bars.append(
@@ -741,10 +751,21 @@ class MarketRepository:
                     "amount": round(float(row["amount"]), 2),
                     "turnover": round(float(row["turnover"]), 2),
                     "is_suspended": bool(row["is_suspended"]),
-                    "ma5": float(row["ma5"]) if row["ma5"] is not None else None,
-                    "ma10": float(row["ma10"]) if row["ma10"] is not None else None,
-                    "ma20": float(row["ma20"]) if row["ma20"] is not None else None,
-                    "ma60": float(row["ma60"]) if row["ma60"] is not None else None,
+                    "ma5": _opt_round(row.get("ma5")),
+                    "ma10": _opt_round(row.get("ma10")),
+                    "ma20": _opt_round(row.get("ma20")),
+                    "ma60": _opt_round(row.get("ma60")),
+                    "boll_mid": _opt_round(row.get("boll_mid")),
+                    "boll_upper": _opt_round(row.get("boll_upper")),
+                    "boll_lower": _opt_round(row.get("boll_lower")),
+                    "macd_dif": _opt_round(row.get("macd_dif"), 3),
+                    "macd_dea": _opt_round(row.get("macd_dea"), 3),
+                    "macd_hist": _opt_round(row.get("macd_hist"), 3),
+                    "rsi_6": _opt_round(row.get("rsi_6")),
+                    "rsi_14": _opt_round(row.get("rsi_14")),
+                    "kdj_k": _opt_round(row.get("kdj_k")),
+                    "kdj_d": _opt_round(row.get("kdj_d")),
+                    "kdj_j": _opt_round(row.get("kdj_j")),
                 }
             )
         return {"stock": stock_info, "adjust": adjust, "period": period, "bars": bars}

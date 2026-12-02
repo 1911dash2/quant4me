@@ -86,6 +86,8 @@ export const StockKlineModal: React.FC<Props> = ({
   const [error, setError] = useState<string | null>(null);
   const [klineData, setKlineData] = useState<StockSignalsKlineResponse | null>(null);
   const [linkedCommodities, setLinkedCommodities] = useState<StockLinkedCommodity[]>([]);
+  const [overlayMode, setOverlayMode] = useState<"ma" | "boll" | "none">("ma");
+  const [subIndicator, setSubIndicator] = useState<"macd" | "rsi" | "kdj" | "none">("macd");
 
   useEffect(() => {
     setFocused(signal);
@@ -220,12 +222,256 @@ export const StockKlineModal: React.FC<Props> = ({
       }
     });
 
-    const [startZoom, endZoom] = computeZoomWindowPct(
+    let [startZoom, endZoom] = computeZoomWindowPct(
       bars,
       rangeMode,
       focused.centerDate || focused.triggerDate
     );
+    const prevOpt: any = chart.getOption?.();
+    if (prevOpt?.dataZoom?.[0]?.start != null && prevOpt?.dataZoom?.[0]?.end != null) {
+      startZoom = prevOpt.dataZoom[0].start;
+      endZoom = prevOpt.dataZoom[0].end;
+    }
     const kLabel = PERIOD_LABELS[period] || "日K";
+    const hasSub = subIndicator !== "none";
+
+    const overlayLegend =
+      overlayMode === "ma"
+        ? ["MA5", "MA10", "MA20", "MA60"]
+        : overlayMode === "boll"
+          ? ["BOLL上轨", "BOLL中轨", "BOLL下轨"]
+          : [];
+
+    const overlaySeries: any[] =
+      overlayMode === "ma"
+        ? [
+            {
+              name: "MA5",
+              type: "line",
+              data: bars.map((b) => b.ma5),
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.2, color: "#facc15" },
+            },
+            {
+              name: "MA10",
+              type: "line",
+              data: bars.map((b) => b.ma10),
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.2, color: "#38bdf8" },
+            },
+            {
+              name: "MA20",
+              type: "line",
+              data: bars.map((b) => b.ma20),
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.2, color: "#c084fc" },
+            },
+            {
+              name: "MA60",
+              type: "line",
+              data: bars.map((b) => b.ma60),
+              smooth: true,
+              showSymbol: false,
+              lineStyle: { width: 1.2, color: "#fb923c" },
+            },
+          ]
+        : overlayMode === "boll"
+          ? [
+              {
+                name: "BOLL上轨",
+                type: "line",
+                data: bars.map((b) => b.boll_upper ?? null),
+                smooth: true,
+                showSymbol: false,
+                lineStyle: { width: 1.3, color: "#f59e0b" },
+              },
+              {
+                name: "BOLL中轨",
+                type: "line",
+                data: bars.map((b) => b.boll_mid ?? null),
+                smooth: true,
+                showSymbol: false,
+                lineStyle: { width: 1.2, color: "#38bdf8" },
+              },
+              {
+                name: "BOLL下轨",
+                type: "line",
+                data: bars.map((b) => b.boll_lower ?? null),
+                smooth: true,
+                showSymbol: false,
+                lineStyle: { width: 1.3, color: "#c084fc" },
+              },
+            ]
+          : [];
+
+    const subSeries: any[] = [];
+    const subLegend: string[] = [];
+    if (subIndicator === "macd") {
+      subLegend.push("DIF", "DEA", "MACD");
+      subSeries.push(
+        {
+          name: "MACD",
+          type: "bar",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => ({
+            value: b.macd_hist ?? null,
+            itemStyle: {
+              color: (b.macd_hist ?? 0) >= 0 ? "#ef4444" : "#22c55e",
+            },
+          })),
+        },
+        {
+          name: "DIF",
+          type: "line",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => b.macd_dif ?? null),
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 1.2, color: "#facc15" },
+        },
+        {
+          name: "DEA",
+          type: "line",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => b.macd_dea ?? null),
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 1.2, color: "#38bdf8" },
+        }
+      );
+    } else if (subIndicator === "rsi") {
+      subLegend.push("RSI6", "RSI14");
+      subSeries.push(
+        {
+          name: "RSI6",
+          type: "line",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => b.rsi_6 ?? null),
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 1.3, color: "#facc15" },
+        },
+        {
+          name: "RSI14",
+          type: "line",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => b.rsi_14 ?? null),
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 1.3, color: "#c084fc" },
+        }
+      );
+    } else if (subIndicator === "kdj") {
+      subLegend.push("K", "D", "J");
+      subSeries.push(
+        {
+          name: "K",
+          type: "line",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => b.kdj_k ?? null),
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 1.2, color: "#facc15" },
+        },
+        {
+          name: "D",
+          type: "line",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => b.kdj_d ?? null),
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 1.2, color: "#38bdf8" },
+        },
+        {
+          name: "J",
+          type: "line",
+          xAxisIndex: 2,
+          yAxisIndex: 2,
+          data: bars.map((b) => b.kdj_j ?? null),
+          smooth: true,
+          showSymbol: false,
+          lineStyle: { width: 1.2, color: "#f472b6" },
+        }
+      );
+    }
+
+    const grids = hasSub
+      ? [
+          { left: "6%", right: "4%", top: 36, height: "44%" },
+          { left: "6%", right: "4%", top: "53%", height: "14%" },
+          { left: "6%", right: "4%", top: "71%", height: "17%" },
+        ]
+      : [
+          { left: "6%", right: "4%", top: 40, height: "54%" },
+          { left: "6%", right: "4%", top: "68%", height: "20%" },
+        ];
+
+    const xAxes: any[] = [
+      {
+        type: "category",
+        data: dates,
+        boundaryGap: true,
+        axisLine: { lineStyle: { color: "#334155" } },
+        axisLabel: { show: false },
+      },
+      {
+        type: "category",
+        gridIndex: 1,
+        data: dates,
+        boundaryGap: true,
+        axisLine: { lineStyle: { color: "#334155" } },
+        axisLabel: { show: !hasSub, color: "#94a3b8", fontSize: 11 },
+      },
+    ];
+    const yAxes: any[] = [
+      {
+        scale: true,
+        splitArea: { show: false },
+        splitLine: { lineStyle: { color: "#1e293b" } },
+        axisLabel: { color: "#94a3b8", fontSize: 11 },
+      },
+      {
+        scale: true,
+        gridIndex: 1,
+        splitNumber: 2,
+        splitLine: { lineStyle: { color: "#1e293b" } },
+        axisLabel: {
+          color: "#94a3b8",
+          fontSize: 10,
+          formatter: (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(0)}万` : String(v)),
+        },
+      },
+    ];
+
+    if (hasSub) {
+      xAxes.push({
+        type: "category",
+        gridIndex: 2,
+        data: dates,
+        boundaryGap: true,
+        axisLine: { lineStyle: { color: "#334155" } },
+        axisLabel: { color: "#94a3b8", fontSize: 11 },
+      });
+      yAxes.push({
+        scale: true,
+        gridIndex: 2,
+        splitNumber: 2,
+        splitLine: { lineStyle: { color: "#1e293b" } },
+        axisLabel: { color: "#94a3b8", fontSize: 10 },
+      });
+    }
+
+    const zoomAxes = hasSub ? [0, 1, 2] : [0, 1];
 
     chart.setOption(
       {
@@ -252,71 +498,49 @@ export const StockKlineModal: React.FC<Props> = ({
               : anchorDates.has(b.trade_date)
                 ? `<div style="margin-top:3px;color:#f59e0b;">● 策略异动基准日 T</div>`
                 : "";
+            const ovLine =
+              overlayMode === "boll"
+                ? `<div style="color:#94a3b8">BOLL: 上 ${b.boll_upper ?? "-"} · 中 ${b.boll_mid ?? "-"} · 下 ${b.boll_lower ?? "-"}</div>`
+                : overlayMode === "ma"
+                  ? `<div style="color:#94a3b8">MA5 ${b.ma5 ?? "-"} · MA10 ${b.ma10 ?? "-"} · MA20 ${b.ma20 ?? "-"}</div>`
+                  : "";
+            const subLine =
+              subIndicator === "macd"
+                ? `<div style="color:#cbd5e1">MACD: DIF ${b.macd_dif ?? "-"} · DEA ${b.macd_dea ?? "-"} · 柱 ${b.macd_hist ?? "-"}</div>`
+                : subIndicator === "rsi"
+                  ? `<div style="color:#cbd5e1">RSI6: ${b.rsi_6 ?? "-"} · RSI14: ${b.rsi_14 ?? "-"}</div>`
+                  : subIndicator === "kdj"
+                    ? `<div style="color:#cbd5e1">KDJ: K ${b.kdj_k ?? "-"} · D ${b.kdj_d ?? "-"} · J ${b.kdj_j ?? "-"}</div>`
+                    : "";
             return `
-              <div style="min-width:190px">
+              <div style="min-width:210px">
                 <div style="font-weight:700;margin-bottom:4px">${b.trade_date}</div>
                 <div>开: ${b.open.toFixed(2)} &nbsp; 高: ${b.high.toFixed(2)}</div>
                 <div>低: ${b.low.toFixed(2)} &nbsp; 收: ${b.close.toFixed(2)}</div>
                 <div>涨幅: <span style="color:${color};font-weight:700">${b.pct_chg >= 0 ? "+" : ""}${b.pct_chg.toFixed(2)}%</span></div>
-                <div>成交量: ${(b.volume / 10000).toFixed(2)} 万手</div>
-                <div>成交额: ${(b.amount / 1e8).toFixed(2)} 亿元</div>
+                <div>成交量: ${(b.volume / 10000).toFixed(2)} 万手 &nbsp; 额: ${(b.amount / 1e8).toFixed(2)} 亿</div>
+                ${ovLine}
+                ${subLine}
                 ${sigBlock}
               </div>
             `;
           },
         },
         legend: {
-          data: [kLabel, "MA5", "MA10", "MA20"],
+          data: [kLabel, ...overlayLegend, ...subLegend],
           top: 6,
           textStyle: { color: "#94a3b8", fontSize: 11 },
         },
         axisPointer: { link: [{ xAxisIndex: "all" }] },
-        grid: [
-          { left: "6%", right: "4%", top: 40, height: "52%" },
-          { left: "6%", right: "4%", top: "68%", height: "20%" },
-        ],
-        xAxis: [
-          {
-            type: "category",
-            data: dates,
-            boundaryGap: true,
-            axisLine: { lineStyle: { color: "#334155" } },
-            axisLabel: { show: false },
-          },
-          {
-            type: "category",
-            gridIndex: 1,
-            data: dates,
-            boundaryGap: true,
-            axisLine: { lineStyle: { color: "#334155" } },
-            axisLabel: { color: "#94a3b8", fontSize: 11 },
-          },
-        ],
-        yAxis: [
-          {
-            scale: true,
-            splitArea: { show: false },
-            splitLine: { lineStyle: { color: "#1e293b" } },
-            axisLabel: { color: "#94a3b8", fontSize: 11 },
-          },
-          {
-            scale: true,
-            gridIndex: 1,
-            splitNumber: 2,
-            splitLine: { lineStyle: { color: "#1e293b" } },
-            axisLabel: {
-              color: "#94a3b8",
-              fontSize: 10,
-              formatter: (v: number) => (v >= 10000 ? `${(v / 10000).toFixed(0)}万` : String(v)),
-            },
-          },
-        ],
+        grid: grids,
+        xAxis: xAxes,
+        yAxis: yAxes,
         dataZoom: [
-          { type: "inside", xAxisIndex: [0, 1], start: startZoom, end: endZoom },
+          { type: "inside", xAxisIndex: zoomAxes, start: startZoom, end: endZoom },
           {
             type: "slider",
-            xAxisIndex: [0, 1],
-            top: "92%",
+            xAxisIndex: zoomAxes,
+            top: "93%",
             height: 18,
             start: startZoom,
             end: endZoom,
@@ -337,30 +561,7 @@ export const StockKlineModal: React.FC<Props> = ({
             },
             markPoint: { data: priceMarkers },
           },
-          {
-            name: "MA5",
-            type: "line",
-            data: bars.map((b) => b.ma5),
-            smooth: true,
-            showSymbol: false,
-            lineStyle: { width: 1.2, color: "#facc15" },
-          },
-          {
-            name: "MA10",
-            type: "line",
-            data: bars.map((b) => b.ma10),
-            smooth: true,
-            showSymbol: false,
-            lineStyle: { width: 1.2, color: "#38bdf8" },
-          },
-          {
-            name: "MA20",
-            type: "line",
-            data: bars.map((b) => b.ma20),
-            smooth: true,
-            showSymbol: false,
-            lineStyle: { width: 1.2, color: "#c084fc" },
-          },
+          ...overlaySeries,
           {
             name: "成交量(手)",
             type: "bar",
@@ -369,6 +570,7 @@ export const StockKlineModal: React.FC<Props> = ({
             data: volumes,
             markPoint: { data: volMarkers },
           },
+          ...subSeries,
         ],
       },
       true
@@ -377,7 +579,7 @@ export const StockKlineModal: React.FC<Props> = ({
     const onResize = () => chart.resize();
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
-  }, [klineData, focused]);
+  }, [klineData, focused, overlayMode, subIndicator]);
 
   useEffect(() => {
     return () => {
@@ -491,6 +693,47 @@ export const StockKlineModal: React.FC<Props> = ({
               </div>
             )}
             <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+              {(
+                [
+                  ["ma", "MA"],
+                  ["boll", "BOLL"],
+                  ["none", "裸K"],
+                ] as const
+              ).map(([modeKey, lbl]) => (
+                <button
+                  key={modeKey}
+                  type="button"
+                  onClick={() => setOverlayMode(modeKey)}
+                  className={`rounded-md px-2 py-1 transition ${
+                    overlayMode === modeKey ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
+              {(
+                [
+                  ["macd", "MACD"],
+                  ["rsi", "RSI"],
+                  ["kdj", "KDJ"],
+                  ["none", "仅量能"],
+                ] as const
+              ).map(([subKey, lbl]) => (
+                <button
+                  key={subKey}
+                  type="button"
+                  onClick={() => setSubIndicator(subKey)}
+                  className={`rounded-md px-2 py-1 transition ${
+                    subIndicator === subKey ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+            <div className="inline-flex rounded-lg border border-slate-700 bg-slate-950 p-0.5 text-xs">
               <button
                 onClick={() => {
                   setAdjust("none");
@@ -559,7 +802,7 @@ export const StockKlineModal: React.FC<Props> = ({
           )}
         </div>
 
-        <div className="relative h-[520px] w-full p-2">
+        <div className="relative h-[580px] w-full p-2">
           {loading && (
             <div className="absolute inset-0 z-10 flex items-center justify-center bg-slate-900/70">
               <Loader2 className="h-7 w-7 animate-spin text-sky-400" />

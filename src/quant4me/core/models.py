@@ -140,6 +140,7 @@ class SignalHit(BaseModel):
     anchor_volume: float = 0.0
     trigger_volume: float = 0.0
     volume_ratio: float = 0.0
+    score: float = 0.0
     extra: dict[str, Any] = Field(default_factory=dict)
 
 
@@ -192,6 +193,7 @@ class HistoricalSignalRecord(BaseModel):
     fwd_ret_3: float | None = None
     fwd_ret_5: float | None = None
     fwd_ret_10: float | None = None
+    score: float = 0.0
 
 
 class EvaluateResponse(BaseModel):
@@ -287,6 +289,16 @@ class StrategyContext:
     spread_recipes: list[SpreadRecipe] = field(default_factory=list)
     valuation_bars: Any = None
     index_bars: Any = None
+    market_sentiment: Any = None
+    market_sentiment_getter: Any = None
+
+    def resolve_market_sentiment(self) -> Any:
+        if self.market_sentiment is not None:
+            return self.market_sentiment
+        if callable(self.market_sentiment_getter):
+            self.market_sentiment = self.market_sentiment_getter()
+            return self.market_sentiment
+        return None
 
 
 class BacktestConfig(BaseModel):
