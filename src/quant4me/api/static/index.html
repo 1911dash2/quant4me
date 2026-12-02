@@ -1474,6 +1474,12 @@
       return [ns, ns + span];
     }
 
+    function defaultRangeModeForPeriod(period, isCommodity = false) {
+      if (period === "day") return isCommodity ? "250" : "125";
+      if (period === "week") return "750";
+      return "all";
+    }
+
     function syncKmPeriodUi() {
       document.querySelectorAll("#kmPeriodSeg button").forEach((b) => {
         b.classList.toggle("active", b.dataset.period === state.klinePeriod);
@@ -1483,7 +1489,7 @@
     async function openKlineModal(sig) {
       state.activeSignal = sig;
       state.klinePeriod = state.universe.period || "day";
-      state.klineRangeMode = sig.centerDate ? "focus" : "125";
+      state.klineRangeMode = sig.centerDate ? "focus" : defaultRangeModeForPeriod(state.klinePeriod, false);
       $("kmRangeSelect").value = state.klineRangeMode;
       $("kmCustomRange").classList.add("hidden");
       syncKmPeriodUi();
@@ -1512,6 +1518,9 @@
         method: "POST",
         body: JSON.stringify(payload),
       });
+      if ((state.klinePeriod || "day") !== "day" && (!data.period || data.period !== state.klinePeriod)) {
+        showToast("检测到后端服务尚未重启，请重启服务以加载周/月/季/年重采样引擎");
+      }
       state.klineData = data;
       $("kmBoard").textContent = data.stock.board_label || data.stock.board;
       $("kmTitle").textContent = `${data.stock.name || data.stock.symbol} (${data.stock.symbol})`;
@@ -1893,6 +1902,10 @@
       b.onclick = async () => {
         state.klinePeriod = b.dataset.period || "day";
         syncKmPeriodUi();
+        if (state.klineRangeMode !== "custom") {
+          state.klineRangeMode = defaultRangeModeForPeriod(state.klinePeriod, false);
+          $("kmRangeSelect").value = state.klineRangeMode;
+        }
         await loadAndDrawKline();
       };
     });
@@ -2008,6 +2021,9 @@
       const period = state.commPeriod || "day";
       try {
         const data = await apiFetch(`/api/commodities/${encodeURIComponent(symbol)}/series?limit=2500&period=${encodeURIComponent(period)}`);
+        if (period !== "day" && (!data.period || data.period !== period)) {
+          showToast("检测到后端服务尚未重启，请重启服务以加载周/月/季/年重采样引擎");
+        }
         state.commSeriesData = data;
         const [vs, ve] = computeViewportByPreset(data.bars || [], state.commRangeMode || "250");
         state.commViewStart = vs;
@@ -2294,6 +2310,8 @@
         document.querySelectorAll("#commPeriodSeg button").forEach((btn) => {
           btn.classList.toggle("active", btn.dataset.period === state.commPeriod);
         });
+        state.commRangeMode = defaultRangeModeForPeriod(state.commPeriod, true);
+        $("commRangeSelect").value = state.commRangeMode;
         if (state.commSelectedSymbol) selectCommodity(state.commSelectedSymbol);
       };
     });

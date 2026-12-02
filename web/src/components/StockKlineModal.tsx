@@ -32,6 +32,12 @@ interface Props {
 
 const PERIOD_KEYS: KlinePeriod[] = ["day", "week", "month", "quarter", "year"];
 
+function defaultRangeForPeriod(p: KlinePeriod): string {
+  if (p === "day") return "125";
+  if (p === "week") return "750";
+  return "all";
+}
+
 function computeZoomWindowPct(
   bars: { trade_date: string }[],
   mode: string,
@@ -81,8 +87,9 @@ export const StockKlineModal: React.FC<Props> = ({
   useEffect(() => {
     setFocused(signal);
     if (signal) {
-      setPeriod(universe.period || "day");
-      setRangeMode(signal.centerDate ? "focus" : "125");
+      const nextPeriod = universe.period || "day";
+      setPeriod(nextPeriod);
+      setRangeMode(signal.centerDate ? "focus" : defaultRangeForPeriod(nextPeriod));
     }
   }, [signal]);
 
@@ -137,7 +144,7 @@ export const StockKlineModal: React.FC<Props> = ({
       return;
     }
     const nextPeriod = universe.period || "day";
-    const initialMode = signal.centerDate ? "focus" : rangeMode;
+    const initialMode = signal.centerDate ? "focus" : defaultRangeForPeriod(nextPeriod);
     fetchSignalsKline(signal, initialMode, adjust, nextPeriod);
     api
       .getStockCommodities(signal.symbol, 60)
@@ -416,7 +423,9 @@ export const StockKlineModal: React.FC<Props> = ({
                   type="button"
                   onClick={() => {
                     setPeriod(pk);
-                    fetchSignalsKline(focused, rangeMode, adjust, pk);
+                    const nextRange = rangeMode === "custom" ? rangeMode : defaultRangeForPeriod(pk);
+                    if (nextRange !== rangeMode) setRangeMode(nextRange);
+                    fetchSignalsKline(focused, nextRange, adjust, pk);
                   }}
                   className={`rounded-md px-2 py-1 transition ${
                     period === pk ? "bg-sky-600 text-white" : "text-slate-400 hover:text-white"
