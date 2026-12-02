@@ -1,6 +1,6 @@
-# quant4me — A股盘后选股与策略监控框架
+# Quant4Mine — A股盘后选股与策略监控框架
 
-基于 **Polars + DuckDB/Parquet + FastAPI** 构建的轻量、零运维、前瞻性分层 A 股选股研究看板。
+基于 **Polars + DuckDB/Parquet + FastAPI** 构建的轻量、零运维、前瞻性分层 A 股选股研究看板（底层 Python 包与 CLI 沿用 `quant4me`）。
 
 ## 文档导航索引 (Documentation Index)
 

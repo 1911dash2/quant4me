@@ -17,7 +17,7 @@ def test_dashboard_html_and_core_api_endpoints(tmp_path):
     # 1. Root serves Web Dashboard HTML without YAML editor & with Evaluator panel
     root_res = client.get("/")
     assert root_res.status_code == 200
-    assert "quant4me" in root_res.text
+    assert "Quant4Mine" in root_res.text
     assert "yamlEditor" not in root_res.text
     assert "evaluatorActionBox" in root_res.text
 

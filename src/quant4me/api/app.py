@@ -185,7 +185,7 @@ def create_app(
                     pass
         yield
 
-    app = FastAPI(title="quant4me A-Share Screener API", version="0.1.0", lifespan=_lifespan)
+    app = FastAPI(title="Quant4Mine A-Share Screener API", version="0.1.0", lifespan=_lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],

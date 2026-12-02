@@ -240,7 +240,7 @@ export const App: React.FC = () => {
               <Activity className="h-5 w-5" />
             </div>
             <div>
-              <div className="text-sm font-bold tracking-wide text-white">quant4me</div>
+              <div className="text-sm font-bold tracking-wide text-white">Quant4Mine</div>
               <div className="text-[11px] text-slate-400">A股盘后选股与策略监控框架</div>
             </div>
           </div>
