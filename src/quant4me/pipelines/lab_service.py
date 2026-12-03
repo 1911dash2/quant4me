@@ -1,3 +1,10 @@
+"""
+策略实验室全流程编排服务 / Strategy Lab orchestration service.
+
+负责自然语言策略生成、数据完备性检查、按需自动同步、信号/组合双轨回测以及策略保存与晋升 /
+Orchestrates NL strategy synthesis, data sufficiency verification, auto-sync, dual backtesting, and promotion.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -42,6 +49,8 @@ from quant4me.strategy_lab.store import LabStrategyStore
 
 
 class SyncTaskItem(BaseModel):
+    """按需数据补齐同步任务描述模型 / On-demand missing data sync task descriptor."""
+
     domain: str
     title: str
     symbols: list[str] = Field(default_factory=list)
@@ -51,8 +60,10 @@ class SyncTaskItem(BaseModel):
 
 
 class DataCheckReport(BaseModel):
+    """策略数据完备性检查报告模型 / Strategy data sufficiency check report."""
+
     ready: bool
-    status: str  # "ready" | "sync_required" | "unsupported"
+    status: str  # 状态："ready" 就绪 | "sync_required" 需同步 | "unsupported" 不支持 / Status: "ready" | "sync_required" | "unsupported"
     summary_message: str
     required_domains: list[str] = Field(default_factory=list)
     required_lookback_days: int = 20
@@ -67,6 +78,7 @@ def _resolve_target_symbols(
     universe: UniverseConfig,
     symbols: list[str] | None,
 ) -> list[str]:
+    """根据用户指定代码或股票池配置解析目标标的列表 / Resolve target symbols from explicit list or universe configuration."""
     if symbols:
         norm = [normalize_symbol(s) for s in symbols if s and s.strip()]
         if norm:
@@ -89,7 +101,7 @@ def _resolve_target_symbols(
 
 
 class StrategyLabService:
-    """Orchestrates NL strategy synthesis, data sufficiency verification, auto-sync, dual backtesting, and promotion."""
+    """编排自然语言策略合成、数据完备性检查、自动同步、双轨回测与策略晋升 / Orchestrates NL strategy synthesis, data sufficiency verification, auto-sync, dual backtesting, and promotion."""
 
     def __init__(
         self,
@@ -99,6 +111,7 @@ class StrategyLabService:
         project_root: Path,
         provider: DataProvider | None = None,
     ) -> None:
+        """初始化策略实验室服务及依赖组件 / Initialize Strategy Lab service and its dependencies."""
         self.repo = repo
         self.sync_service = sync_service
         self.settings = settings
@@ -109,7 +122,7 @@ class StrategyLabService:
         self.main_strategies_dir = (
             Path(__file__).resolve().parent.parent / "strategies"
         )
-        # Keep promotion isolated inside project_root/src/quant4me/strategies when tests pass tmp project_root
+        # 测试传入临时 project_root 时将晋升目录隔离在 project_root/src/quant4me/strategies 下 / Keep promotion isolated inside project_root/src/quant4me/strategies when tests pass tmp project_root
         custom_strat_dir = self.project_root / "src" / "quant4me" / "strategies"
         if self.project_root != Path(__file__).resolve().parent.parent.parent.parent:
             self.main_strategies_dir = custom_strat_dir
@@ -122,15 +135,18 @@ class StrategyLabService:
         self._cancel_event = asyncio.Event()
 
     def list_providers(self) -> list[dict[str, Any]]:
+        """列出可用的大模型与本地规则适配器配置 / List available LLM and local rule providers."""
         return [p.model_dump() for p in list_llm_providers(self.llm_config_path)]
 
     def get_config(self) -> dict[str, Any]:
+        """获取策略实验室运行配置 / Get current Strategy Lab configuration."""
         return {
             "enable_in_main": bool(self.settings.lab.enable_in_main),
             "lab_dir": str(self.lab_dir),
         }
 
     def update_config(self, enable_in_main: bool) -> dict[str, Any]:
+        """更新实验室策略是否接入主看板配置并刷新策略注册表 / Update enable_in_main setting and refresh strategy registry."""
         self.settings.lab.enable_in_main = bool(enable_in_main)
         settings_path = self.project_root / "configs" / "settings.yaml"
         if settings_path.exists():
@@ -160,6 +176,7 @@ class StrategyLabService:
         end_date: str | None = None,
         benchmark_symbol: str = "000300.SH",
     ) -> DataCheckReport:
+        """检查本地行情、估值与基准指数数据是否覆盖策略回测需求 / Check whether local bars, valuation, and benchmark index data cover the strategy requirements."""
         if analysis is not None and analysis.unsupported_items:
             return DataCheckReport(
                 ready=False,
@@ -190,7 +207,7 @@ class StrategyLabService:
         target_syms = _resolve_target_symbols(self.repo, eff_universe, symbols)
         tasks: list[SyncTaskItem] = []
 
-        # 1. Check daily bars coverage & depth
+        # 1. 检查日线行情覆盖范围与历史深度 / 1. Check daily bars coverage & depth
         bar_state = self.repo.get_sync_state_map()
         if not target_syms:
             tasks.append(
@@ -212,7 +229,7 @@ class StrategyLabService:
                     continue
                 s_min = dt.date.fromisoformat(str(st["min_date"]))
                 s_max = dt.date.fromisoformat(str(st["max_date"]))
-                # Allow 10-day slack at boundaries for holidays/IPOs
+                # 边界处允许 10 天弹性以兼容节假日或新股上市 / Allow 10-day slack at boundaries for holidays/IPOs
                 if s_min > needed_min_dt + dt.timedelta(days=15) or s_max < eff_end - dt.timedelta(days=10):
                     missing_bar_syms.append(sym)
             if missing_bar_syms:
@@ -227,7 +244,7 @@ class StrategyLabService:
                     )
                 )
 
-        # 2. Check valuation coverage if valuation domain is required
+        # 2. 若策略需要估值域，检查估值数据覆盖度 / 2. Check valuation coverage if valuation domain is required
         if "valuation" in domains:
             val_state = self.repo.get_valuation_sync_state_map()
             non_bse_syms = [s for s in target_syms if not s.endswith(".BJ")]
@@ -253,7 +270,7 @@ class StrategyLabService:
                     )
                 )
 
-        # 3. Check benchmark index coverage
+        # 3. 检查业绩基准指数数据覆盖度 / 3. Check benchmark index coverage
         idx_norm = normalize_symbol(benchmark_symbol)
         idx_state = self.repo.get_index_sync_state_map()
         idx_info = idx_state.get(idx_norm)
@@ -308,6 +325,7 @@ class StrategyLabService:
         benchmark_symbol: str = "000300.SH",
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> dict[str, Any]:
+        """根据自然语言描述生成策略 DSL、Python 代码预览并执行数据检查 / Generate strategy DSL and Python code preview from natural language prompt and run data check."""
         gen = await generate_strategy_from_prompt(
             prompt=prompt,
             provider_id=provider_id,
@@ -342,9 +360,11 @@ class StrategyLabService:
         }
 
     def get_sync_status(self) -> LabSyncStatus:
+        """获取实验室按需数据同步状态 / Get current Lab on-demand sync status."""
         return self._sync_status.model_copy()
 
     def stop_sync(self) -> LabSyncStatus:
+        """请求取消当前正在运行的实验室按需同步任务 / Request cancellation of the running Lab sync task."""
         self._cancel_event.set()
         if self._sync_status.running:
             self._sync_status.message = "正在取消同步..."
@@ -354,6 +374,7 @@ class StrategyLabService:
         self,
         tasks: list[SyncTaskItem],
     ) -> LabSyncStatus:
+        """启动后台任务按需补齐缺失的日线、估值与基准指数数据 / Start background task to sync missing bars, valuation, and index data."""
         if self._sync_status.running:
             raise RuntimeError("已有数据同步任务正在运行")
 
@@ -370,6 +391,7 @@ class StrategyLabService:
         )
 
         async def _runner() -> None:
+            """按需同步任务后台执行协程 / Background runner coroutine for on-demand sync tasks."""
             done_count = 0
             try:
                 bs_provider = self.provider or BaoStockProvider()
@@ -489,6 +511,7 @@ class StrategyLabService:
         end_date: str | None = None,
         backtest_config_dict: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """编译 DSL 草稿策略并执行信号胜率评估与组合净值回测 / Compile draft DSL strategy and run both signal evaluation and portfolio backtest."""
         dsl = StrategyDSL.model_validate(dsl_dict).with_param_overrides(param_overrides)
         eff_universe = UniverseConfig.model_validate(universe_dict or dsl.universe.model_dump())
         bt_cfg = BacktestConfig.model_validate(backtest_config_dict or {})
@@ -524,9 +547,11 @@ class StrategyLabService:
         }
 
     def list_saved(self) -> list[dict[str, Any]]:
+        """列出所有已保存的实验室草稿策略 / List all saved Lab draft strategies."""
         return self.store.list_all()
 
     def get_saved(self, strategy_id: str) -> dict[str, Any]:
+        """读取指定实验室策略的完整定义与代码 / Load full definition and code for a saved Lab strategy."""
         return self.store.load(strategy_id)
 
     def save_strategy(
@@ -537,6 +562,7 @@ class StrategyLabService:
         description: str | None = None,
         param_overrides: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
+        """保存或更新实验室草稿策略并按需刷新策略注册表 / Save or update a Lab strategy and refresh registry if enabled in main."""
         dsl = StrategyDSL.model_validate(dsl_dict).with_param_overrides(param_overrides)
         if display_name and display_name.strip():
             dsl.display_name = display_name.strip()
@@ -553,6 +579,7 @@ class StrategyLabService:
         return saved
 
     def delete_strategy(self, strategy_id: str) -> dict[str, Any]:
+        """删除指定的实验室草稿策略并刷新注册表 / Delete a Lab draft strategy and refresh registry."""
         self.store.delete(strategy_id)
         if self.settings.lab.enable_in_main:
             refresh_strategies(
@@ -563,6 +590,7 @@ class StrategyLabService:
         return {"deleted": strategy_id, "strategies": self.store.list_all()}
 
     def promote_strategy(self, strategy_id: str) -> dict[str, Any]:
+        """将实验室策略晋升为主策略目录下的正式策略文件 / Promote a Lab strategy to a built-in strategy file under the main strategies directory."""
         dest = self.store.promote(strategy_id)
         refresh_strategies(
             lab_dir=self.lab_dir,

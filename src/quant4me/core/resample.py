@@ -1,3 +1,5 @@
+"""A 股日线前复权与多周期（周/月/季/年）K 线重采样模块 / A-share forward-adjustment (QFQ) and multi-period (week/month/quarter/year) K-line resampling module."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -16,7 +18,7 @@ _PERIOD_EVERY: dict[str, str] = {
 
 
 def period_bucket_start(d: dt.date, period: KlinePeriod) -> dt.date:
-    """Return the calendar start date of the bucket containing `d`."""
+    """返回日期 `d` 所属周期桶的日历起始日 / Return the calendar start date of the bucket containing `d`."""
     if period == "week":
         return d - dt.timedelta(days=d.weekday())
     if period == "month":
@@ -30,7 +32,7 @@ def period_bucket_start(d: dt.date, period: KlinePeriod) -> dt.date:
 
 
 def _apply_qfq(df: pl.DataFrame, include_pre_close: bool = True) -> pl.DataFrame:
-    """Adjust OHLC (and optionally pre_close) to forward-adjusted prices within each symbol."""
+    """按标的内最新复权因子将 OHLC（及可选 pre_close）转换为前复权价格 / Adjust OHLC (and optionally pre_close) to forward-adjusted prices within each symbol."""
     latest_adj = pl.col("adj_factor").fill_null(1.0).last().over("symbol")
     cur_adj = pl.col("adj_factor").fill_null(1.0)
     factor_expr = pl.when(latest_adj > 0).then(cur_adj / latest_adj).otherwise(1.0)
@@ -50,14 +52,12 @@ def resample_stock_bars_df(
     period: KlinePeriod = "day",
     adjust: Literal["none", "qfq"] | None = None,
 ) -> pl.DataFrame:
-    """Resample daily A-share bars to week/month/quarter/year OHLCV.
+    """将 A 股日线重采样为周/月/季/年 K 线 OHLCV / Resample daily A-share bars to week/month/quarter/year OHLCV.
 
-    - For daily (`period == "day"`), applies QFQ only when `adjust == "qfq"`.
-    - For multi-day periods, defaults to QFQ before resampling (unless `adjust == "none"` is passed)
-      so ex-dividend splits do not create false price gaps.
-    - Suspended / zero-volume days are excluded before aggregating; volume/amount/turnover are summed.
-    - The resulting bar `trade_date` is the last active trading date inside each period bucket,
-      naturally preserving the in-progress current week/month/quarter/year bar.
+    - 日线（`period == "day"`）仅在 `adjust == "qfq"` 时应用前复权 / For daily (`period == "day"`), applies QFQ only when `adjust == "qfq"`.
+    - 多日周期默认在重采样前先做前复权（除非显式传入 `adjust == "none"`），避免除权除息产生虚假跳空 / For multi-day periods, defaults to QFQ before resampling (unless `adjust == "none"` is passed) so ex-dividend splits do not create false price gaps.
+    - 聚合前剔除停牌或零成交量交易日；成交量、成交额与换手率求和 / Suspended / zero-volume days are excluded before aggregating; volume/amount/turnover are summed.
+    - 输出 K 线的 `trade_date` 取周期桶内最后一个有效交易日，自然保留当周/当月/当季/当年未完结 K 线 / The resulting bar `trade_date` is the last active trading date inside each period bucket, naturally preserving the in-progress current week/month/quarter/year bar.
     """
     if bars_df.is_empty():
         return bars_df
@@ -146,7 +146,7 @@ def resample_commodity_bars_df(
     df: pl.DataFrame,
     period: KlinePeriod = "day",
 ) -> pl.DataFrame:
-    """Resample daily commodity/spread series to week/month/quarter/year."""
+    """将大宗商品/价差日线序列重采样为周/月/季/年周期 / Resample daily commodity/spread series to week/month/quarter/year."""
     if df.is_empty() or period == "day":
         return df
 

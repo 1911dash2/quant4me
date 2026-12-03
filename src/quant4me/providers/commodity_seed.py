@@ -1,3 +1,5 @@
+"""本地确定性化工与大宗商品模拟价格提供器，用于离线演示与测试 / Deterministic chemical & commodity price simulator for offline demos and testing."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -34,6 +36,7 @@ _BASE_PRICES: dict[str, float] = {
 
 
 def _generate_trading_days(start_date: dt.date, end_date: dt.date) -> list[dt.date]:
+    """生成指定区间内的模拟交易日历（剔除周末与主要节假日） / Generate simulated trading days within date range (excluding weekends and major holidays)."""
     days: list[dt.date] = []
     cur = start_date
     while cur <= end_date:
@@ -50,11 +53,12 @@ def _generate_trading_days(start_date: dt.date, end_date: dt.date) -> list[dt.da
 
 
 class SeedCommodityProvider(CommodityProvider):
-    """Deterministic chemical & commodity price simulator for offline demos and testing."""
+    """用于离线演示与测试的确定性化工及大宗商品价格模拟器 / Deterministic chemical & commodity price simulator for offline demos and testing."""
 
     name = "seed"
 
     def __init__(self, reference_end_date: dt.date | None = None) -> None:
+        """初始化模拟提供器并对齐最近工作日作为基准截止日 / Initialize seed provider and align reference end date to latest weekday."""
         today = reference_end_date or dt.date.today()
         while today.weekday() >= 5:
             today -= dt.timedelta(days=1)
@@ -66,6 +70,7 @@ class SeedCommodityProvider(CommodityProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """确定性生成指定大宗商品的周期性现货与基差模拟行情 / Deterministically generate cyclical spot and basis simulation bars for a commodity."""
         days = _generate_trading_days(start_date, min(end_date, self.end_date))
         if not days:
             return pl.DataFrame()
@@ -76,14 +81,14 @@ class SeedCommodityProvider(CommodityProvider):
         n = len(days)
 
         prices: list[float] = []
-        # Deterministic cyclical regimes so radar tags & chem_cycle_resonance trigger reliably
+        # 构造确定性的周期走势，使雷达标签与化工周期共振稳定触发 / Deterministic cyclical regimes so radar tags & chem_cycle_resonance trigger reliably
         for i in range(n):
             t = i / max(1, n - 1)
             wave = math.sin(t * 4.5 * math.pi + (seed_int % 7)) * 0.16
             noise = rng.uniform(-0.005, 0.005)
 
             if meta.symbol in {"CHEM.SA.SPOT", "CHEM.MDI.SPOT", "CHEM.PTA.SPOT"}:
-                # Prolonged trough followed by clean bottom-reversal rally over final 18 trading days
+                # 经历较长低谷后在最后 18 个交易日走出清晰的底部反转反弹 / Prolonged trough followed by clean bottom-reversal rally over final 18 trading days
                 if i < n - 25:
                     regime = -0.18 * math.sin(t * 2.2 * math.pi) - 0.10 * t
                 elif i < n - 15:
@@ -93,14 +98,14 @@ class SeedCommodityProvider(CommodityProvider):
                     regime = -0.24 + step * 0.011
                 p = base * (1.0 + regime + noise * 0.35)
             elif meta.symbol == "CHEM.PX.SPOT":
-                # PX softens slightly near end while PTA rises -> PTA processing spread widens cleanly
+                # 临近末尾 PX 小幅走弱而 PTA 上行，形成清晰的 PTA 加工价差走阔 / PX softens slightly near end while PTA rises -> PTA processing spread widens cleanly
                 if i >= n - 18:
                     regime = 0.04 - (i - (n - 18)) * 0.004
                 else:
                     regime = wave * 0.6
                 p = base * (1.0 + regime + noise * 0.35)
             elif meta.symbol in {"CHEM.PP.SPOT", "CHEM.TIO2.SPOT"}:
-                # Steady upward breakout hitting 60-day highs
+                # 稳步上行突破并创 60 日新高 / Steady upward breakout hitting 60-day highs
                 regime = 0.08 * math.sin(t * 3.0 * math.pi) + (0.14 if i > n - 30 else 0.0) * (
                     max(0, i - (n - 30)) / 30.0
                 )
@@ -117,10 +122,10 @@ class SeedCommodityProvider(CommodityProvider):
             prev = prices[i - 1] if i > 0 else p
             pct = round((p / prev - 1.0) * 100.0, 2) if i > 0 and prev > 0 else 0.0
             if has_fut:
-                # Spot premium/discount cycle
+                # 现货升贴水周期 / Spot premium/discount cycle
                 basis_pct = 0.025 * math.sin(i / 25.0 + (seed_int % 5))
                 if meta.symbol == "CHEM.SA.SPOT" and i >= n - 10:
-                    basis_pct = 0.062  # High spot premium near end
+                    basis_pct = 0.062  # 临近末尾保持较高现货升水 / High spot premium near end
                 fut_p = round(p / (1.0 + basis_pct), 2)
                 basis = round(p - fut_p, 2)
                 basis_rate = round(basis / p * 100.0, 2)

@@ -1,3 +1,5 @@
+"""多头趋势缩量回踩与 RSI/MACD 拐头共振选股策略 / Bullish trend shrink-volume pullback with RSI/MACD reversal resonance strategy."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -11,6 +13,8 @@ from quant4me.universe.filter import apply_universe_filter, attach_stock_meta
 
 
 class PullbackResonanceParams(BaseModel):
+    """缩量回踩共振策略参数模型 / Parameter model for the pullback resonance strategy."""
+
     max_abs_bias_20: float = Field(
         default=3.5,
         gt=0.2,
@@ -39,6 +43,15 @@ class PullbackResonanceParams(BaseModel):
 
 @register_strategy
 class PullbackResonanceStrategy(BaseStrategy):
+    """多头趋势缩量回踩 + RSI/MACD 拐头共振策略实现 / Bullish pullback with RSI/MACD and candlestick resonance strategy.
+
+    Attributes:
+        strategy_id: 策略唯一标识 / Unique strategy identifier.
+        display_name: 策略展示名称 / Display name.
+        description: 策略描述 / Strategy description.
+        ParamModel: 参数校验模型 / Parameter validation model.
+    """
+
     strategy_id = "pullback_resonance"
     display_name = "多头趋势缩量回踩 + RSI/MACD拐头共振"
     description = (
@@ -55,6 +68,7 @@ class PullbackResonanceStrategy(BaseStrategy):
         universe: UniverseConfig,
         context: StrategyContext | None = None,
     ) -> pl.DataFrame:
+        """扫描缩量回踩均线并伴随指标/形态拐头共振的信号 / Scan shrink-volume MA20 pullback signals with RSI/MACD or candlestick reversal resonance."""
         if bars_df.is_empty():
             return bars_df
 

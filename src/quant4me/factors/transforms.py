@@ -1,3 +1,5 @@
+"""派生比率、趋势斜率、时序分位数与截面标准化/排序变换因子模块 / Derived ratios, trend slopes, time-series percentiles, and cross-sectional rank/z-score transform factor module."""
+
 from __future__ import annotations
 
 from typing import Sequence
@@ -10,7 +12,7 @@ from quant4me.factors.timeseries import volatility_n_expr
 
 
 def bias_n_expr(window: int = 20, price_col: str = "close") -> pl.Expr:
-    """Percentage deviation of price from its N-day moving average."""
+    """计算价格相对其N日均线的乖离率百分比表达式 / Percentage deviation of price from its N-day moving average."""
     ma = ma_expr(field=price_col, window=window)
     return (
         pl.when(ma > 1e-9)
@@ -24,6 +26,7 @@ def with_ma_bias(
     windows: tuple[int, ...] = (5, 20, 60),
     price_col: str = "close",
 ) -> pl.DataFrame:
+    """为多周期均线批量计算并附加乖离率（BIAS）列 / Compute and attach moving-average bias (BIAS) columns for multiple windows."""
     exprs: list[pl.Expr] = []
     for w in windows:
         ma_col = f"ma{w}"
@@ -40,6 +43,7 @@ def with_ma_bias(
 
 
 def with_ts_diff(df: pl.DataFrame, cols: Sequence[str], lag: int = 1) -> pl.DataFrame:
+    """按标的计算指定列与lag日前的时序一阶差分 / Compute per-symbol time-series difference over `lag` periods for specified columns."""
     exprs = [
         (pl.col(c).cast(pl.Float64) - pl.col(c).cast(pl.Float64).shift(lag).over("symbol")).alias(
             f"{c}_diff{lag}"
@@ -51,6 +55,7 @@ def with_ts_diff(df: pl.DataFrame, cols: Sequence[str], lag: int = 1) -> pl.Data
 
 
 def with_ts_slope_pct(df: pl.DataFrame, cols: Sequence[str], lag: int = 5) -> pl.DataFrame:
+    """按标的计算指定列相对lag日前的百分比变化斜率 / Compute per-symbol percentage change slope over `lag` periods for specified columns."""
     exprs = [
         pl.when(pl.col(c).cast(pl.Float64).shift(lag).over("symbol").abs() > 1e-9)
         .then(
@@ -69,6 +74,7 @@ def with_ts_slope_pct(df: pl.DataFrame, cols: Sequence[str], lag: int = 5) -> pl
 
 
 def with_ts_pctile(df: pl.DataFrame, cols: Sequence[str], window: int = 60) -> pl.DataFrame:
+    """按标的计算指定列在滚动窗口内的位置分位数（0~100）/ Compute per-symbol rolling min-max percentile in [0, 100] over `window`."""
     out = df
     for c in cols:
         if c not in out.columns:
@@ -94,7 +100,7 @@ def with_cs_rank(
     cols: Sequence[str],
     min_cross_section: int = 5,
 ) -> pl.DataFrame:
-    """Compute same-day cross-sectional percentile ranks in [0, 100] (null when universe < min_cross_section)."""
+    """计算同交易日截面百分位排名（0~100，样本数不足min_cross_section时置空）/ Compute same-day cross-sectional percentile ranks in [0, 100] (null when universe < min_cross_section)."""
     valid_cols = [c for c in cols if c in df.columns]
     if not valid_cols or df.is_empty():
         return df
@@ -123,7 +129,7 @@ def with_cs_zscore(
     min_cross_section: int = 5,
     clip: float = 5.0,
 ) -> pl.DataFrame:
-    """Compute same-day cross-sectional z-scores clipped to [-clip, clip]."""
+    """计算同交易日截面Z-Score标准化值并截断至[-clip, clip] / Compute same-day cross-sectional z-scores clipped to [-clip, clip]."""
     valid_cols = [c for c in cols if c in df.columns]
     if not valid_cols or df.is_empty():
         return df
@@ -143,7 +149,7 @@ def with_cs_zscore(
 
 
 def with_transform_factors(df: pl.DataFrame, adjust_prices: bool = True) -> pl.DataFrame:
-    """Attach derived ratios, trend slopes, time-series percentiles, and cross-sectional ranks."""
+    """附加派生比率、均线斜率、时序分位数与截面排名因子 / Attach derived ratios, trend slopes, time-series percentiles, and cross-sectional ranks."""
     if df.is_empty():
         return df
 
@@ -151,7 +157,7 @@ def with_transform_factors(df: pl.DataFrame, adjust_prices: bool = True) -> pl.D
     if "qfq_close" not in out.columns:
         out = ensure_qfq_price_cols(out, adjust_prices=adjust_prices)
 
-    # Ensure prerequisite columns only if absent
+    # 仅在缺失时补充前置依赖列 / Ensure prerequisite columns only if absent
     pre_exprs: list[pl.Expr] = []
     for w in (5, 20, 60):
         if f"ma{w}" not in out.columns:

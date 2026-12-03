@@ -1,3 +1,10 @@
+"""
+多周期 K 线重采样与前复权除权一致性测试 / Tests for multi-period K-line resampling and split-adjusted QFQ consistency.
+
+验证股票日/周/月/季/年重采样、跨周除权连续性、大宗商品周/月重采样及端到端 API 与 UI 控件 /
+Verifies stock OHLCV resampling across periods, mid-week split QFQ continuity, commodity resampling, and end-to-end API/UI integration.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -12,12 +19,11 @@ from quant4me.core.resample import resample_commodity_bars_df, resample_stock_ba
 
 
 def _build_synthetic_stock_bars() -> pl.DataFrame:
-    """Build daily bars spanning 2025-11 through 2026-01 with a mid-week 10-for-10 split and a suspended day."""
+    """构造跨越 2025-11 至 2026-01 且含周中 10 送 10 除权与停牌日的测试日线 / Build daily bars spanning 2025-11 through 2026-01 with a mid-week 10-for-10 split and a suspended day."""
     rows: list[dict] = []
-    # Week 1: Mon 2025-11-03 .. Fri 2025-11-07 (raw price 20.0 -> 21.0, adj_factor = 1.0)
-    # Week 2: Mon 2025-11-10 (raw 20.0, adj 1.0), Tue 2025-11-11 (suspended, vol=0),
-    #         Wed 2025-11-12 .. Fri 2025-11-14 (10送10 ex-dividend split: raw ~10.0, adj_factor = 2.0)
-    # Unfinished Week in Jan 2026: Mon 2026-01-05 .. Wed 2026-01-07
+    # 第 1 周：2025-11-03(周一) ~ 2025-11-07(周五)，原始价 20.0 -> 21.0，复权因子 1.0 / Week 1: Mon 2025-11-03 .. Fri 2025-11-07 (raw price 20.0 -> 21.0, adj_factor = 1.0)
+    # 第 2 周：2025-11-10(周一) 原始价 20.0 因子 1.0，11-11(周二) 停牌量能 0，11-12..14 10送10除权后 ~10.0 因子 2.0 / Week 2: Mon 2025-11-10 (raw 20.0, adj 1.0), Tue 2025-11-11 (suspended, vol=0), Wed 2025-11-12 .. Fri 2025-11-14 (10-for-10 ex-dividend split: raw ~10.0, adj_factor = 2.0)
+    # 2026 年 1 月未完结周：2026-01-05(周一) ~ 2026-01-07(周三) / Unfinished Week in Jan 2026: Mon 2026-01-05 .. Wed 2026-01-07
     schedule = [
         (dt.date(2025, 11, 3), 20.0, 20.5, 19.8, 20.2, 20.0, 100.0, 202000.0, 1.0, 1.0, False),
         (dt.date(2025, 11, 4), 20.2, 20.8, 20.1, 20.6, 20.2, 120.0, 247200.0, 1.2, 1.0, False),
@@ -60,11 +66,12 @@ def _build_synthetic_stock_bars() -> pl.DataFrame:
 
 
 def test_resample_stock_bars_ohclv_split_qfq_and_periods():
+    """测试股票多周期重采样在周中除权、停牌剔除及前复权/不复权模式下的准确性 / Test stock bar resampling across week/month/quarter/year with mid-week split QFQ and suspension handling."""
     raw = _build_synthetic_stock_bars()
 
-    # Week resampling (default adjust=qfq for multi-day periods)
+    # 周线重采样（多日周期默认前复权 adjust=qfq） / Week resampling (default adjust=qfq for multi-day periods)
     weekly = resample_stock_bars_df(raw, period="week")
-    # 5 buckets: Nov W1, Nov W2, Dec 1, Dec 15, Jan 5-7 (unfinished week preserved)
+    # 共 5 个周期桶：11月W1、11月W2、12月1日、12月15日、1月5-7日（保留未完结周） / 5 buckets: Nov W1, Nov W2, Dec 1, Dec 15, Jan 5-7 (unfinished week preserved)
     assert weekly.height == 5
     dates = weekly["trade_date"].to_list()
     assert dates == [
@@ -75,7 +82,7 @@ def test_resample_stock_bars_ohclv_split_qfq_and_periods():
         dt.date(2026, 1, 7),
     ]
 
-    # Check Week 1 QFQ OHLCV (raw adj_factor=1.0 vs latest 2.0 -> divided by 2)
+    # 校验第 1 周前复权 OHLCV（原始因子 1.0 相对最新因子 2.0 需除以 2） / Check Week 1 QFQ OHLCV (raw adj_factor=1.0 vs latest 2.0 -> divided by 2)
     w1 = weekly.row(0, named=True)
     assert w1["open"] == 10.0  # 20.0 * (1/2)
     assert w1["high"] == 10.65  # 21.3 * (1/2)
@@ -85,17 +92,17 @@ def test_resample_stock_bars_ohclv_split_qfq_and_periods():
     assert w1["amount"] == 1258200.0
     assert w1["turnover"] == 6.1
 
-    # Check mid-week split week: Mon adj 1.0 (raw 20.4 -> qfq 10.2), Tue suspended ignored, Wed-Fri adj 2.0
+    # 校验周中除权周：周一因子 1.0(原始20.4->前复权10.2)，周二停牌忽略，周三至周五因子 2.0 / Check mid-week split week: Mon adj 1.0 (raw 20.4 -> qfq 10.2), Tue suspended ignored, Wed-Fri adj 2.0
     w2 = weekly.row(1, named=True)
     assert w2["open"] == 10.2
     assert w2["high"] == 10.6
     assert w2["low"] == 10.0  # 20.0 * 0.5 == 10.0
     assert w2["close"] == 10.5
-    assert w2["volume"] == 740.0  # 140 + 0(ignored) + 200 + 180 + 220
-    # Smooth return without fake -50% crash
+    assert w2["volume"] == 740.0  # 140 + 0(停牌忽略) + 200 + 180 + 220 / 140 + 0(ignored) + 200 + 180 + 220
+    # 涨跌幅平滑无假性 -50% 暴跌 / Smooth return without fake -50% crash
     assert abs(w2["pct_chg"] - round((10.5 / 10.2 - 1.0) * 100.0, 2)) < 0.05
 
-    # Compare with adjust="none": raw mid-week split drops close to 10.5 from w1 close 20.4
+    # 对比不复权 adjust="none"：未除权导致第 2 周收盘价相对第 1 周 20.4 跌至 10.5 / Compare with adjust="none": raw mid-week split drops close to 10.5 from w1 close 20.4
     weekly_raw = resample_stock_bars_df(raw, period="week", adjust="none")
     assert weekly_raw.row(0, named=True)["close"] == 20.4
     assert weekly_raw.row(1, named=True)["close"] == 10.5
@@ -126,6 +133,7 @@ def test_resample_stock_bars_ohclv_split_qfq_and_periods():
 
 
 def test_resample_commodity_bars_week_and_month():
+    """测试大宗商品周线与月线重采样聚合结果 / Test commodity bar resampling into weekly and monthly periods."""
     rows = []
     for day_offset, p in enumerate([5000.0, 5050.0, 5100.0, 5080.0, 5120.0]):
         rows.append(
@@ -180,6 +188,7 @@ def test_resample_commodity_bars_week_and_month():
 
 
 def test_end_to_end_multi_period_screen_evaluate_kline_commodity_and_ui(tmp_path):
+    """测试多周期预设保存、选股、评估、K 线、商品序列与 UI 控件端到端链路 / Test end-to-end multi-period presets, screening, evaluation, K-line, commodities, and UI controls."""
     project_root = Path(__file__).resolve().parent.parent
     shutil.copytree(project_root / "configs", tmp_path / "configs")
 

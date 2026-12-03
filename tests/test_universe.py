@@ -1,3 +1,10 @@
+"""
+股票池过滤规则测试 / Tests for stock universe filtering rules.
+
+验证默认股票池（保留全板块、ST、次新股，仅剔除停牌）及可选过滤条件 /
+Verifies default universe behavior and optional ST, board, and listing-day filters.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -13,6 +20,7 @@ from quant4me.universe.filter import (
 
 
 def _sample_stocks_and_bars():
+    """构造覆盖全板块、ST、次新股与停牌股的测试数据集 / Build sample stocks and bars covering all boards, ST, new IPO, and suspended stocks."""
     stocks = pl.DataFrame(
         [
             {
@@ -98,8 +106,9 @@ def _sample_stocks_and_bars():
 
 
 def test_default_universe_keeps_all_boards_st_new_ipo_only_drops_suspended():
+    """测试默认股票池保留全板块、ST 及次新股且仅剔除停牌标的 / Test default universe keeps all boards, ST, and new IPOs while excluding only suspended stocks."""
     stocks, bars, td = _sample_stocks_and_bars()
-    cfg = UniverseConfig()  # Default: exclude_suspended=True, exclude_st=False, min_listed_days=0, all boards
+    cfg = UniverseConfig()  # 默认配置：剔除停牌=True、剔除ST=False、最小上市天数=0、包含全板块 / Default: exclude_suspended=True, exclude_st=False, min_listed_days=0, all boards
     assert cfg.exclude_suspended is True
     assert cfg.exclude_st is False
     assert cfg.min_listed_days == 0
@@ -107,13 +116,14 @@ def test_default_universe_keeps_all_boards_st_new_ipo_only_drops_suspended():
 
     merged = attach_stock_meta(bars, stocks)
     filtered = apply_universe_filter(merged, cfg)
-    assert filtered.height == 7  # all 7 symbols in universe before suspension check on date
+    assert filtered.height == 7  # 在按交易日检查停牌前全部 7 只均保留在股票池中 / all 7 symbols in universe before suspension check on date
 
     active_candidates = count_candidates_on_date(filtered, td, exclude_suspended=cfg.exclude_suspended)
-    assert active_candidates == 6  # only 603999.SH suspended excluded
+    assert active_candidates == 6  # 仅停牌股 603999.SH 被剔除 / only 603999.SH suspended excluded
 
 
 def test_universe_optional_filters_st_board_and_ipo_days():
+    """测试股票池可选过滤条件（剔除 ST、板块限制与最小上市天数） / Test optional universe filters for ST, board, and min listed days."""
     stocks, bars, _ = _sample_stocks_and_bars()
     merged = attach_stock_meta(bars, stocks)
 
@@ -127,7 +137,7 @@ def test_universe_optional_filters_st_board_and_ipo_days():
     syms = set(filtered["symbol"].to_list())
     assert "600519.SH" in syms
     assert "300750.SZ" in syms
-    assert "600122.SH" not in syms  # ST excluded
-    assert "301588.SZ" not in syms  # Listed < 60 days excluded
-    assert "830799.BJ" not in syms  # BSE board excluded
-    assert "688981.SH" not in syms  # STAR board excluded
+    assert "600122.SH" not in syms  # 剔除 ST 股 / ST excluded
+    assert "301588.SZ" not in syms  # 剔除上市不足 60 天的次新股 / Listed < 60 days excluded
+    assert "830799.BJ" not in syms  # 剔除北交所标的 / BSE board excluded
+    assert "688981.SH" not in syms  # 剔除科创板标的 / STAR board excluded

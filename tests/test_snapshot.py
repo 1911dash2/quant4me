@@ -1,3 +1,10 @@
+"""
+行情快照导出、安全导入与启动自动加载测试 / Tests for snapshot export, safe archive import, and startup auto-loading.
+
+验证演示数据剔除与用户预设保留、路径穿越防护、流式下载、生命周期自动加载及环境变量覆盖 /
+Verifies seed exclusion and preset preservation, path traversal rejection, streaming download, lifespan auto-load, and env overrides.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -25,6 +32,7 @@ from quant4me.strategies.registry import load_presets, save_preset
 
 
 def _sample_stocks_df() -> pl.DataFrame:
+    """构造含真实股与演示股的测试股票元数据表 / Build sample stocks metadata DataFrame with real and seed symbols."""
     now_iso = dt.datetime.now().isoformat(timespec="seconds")
     return pl.DataFrame(
         [
@@ -51,6 +59,7 @@ def _sample_stocks_df() -> pl.DataFrame:
 
 
 def _sample_bars_df() -> pl.DataFrame:
+    """构造测试日线行情 DataFrame / Build sample daily bars DataFrame."""
     rows = []
     for sym in ("000001.SZ", "999001.SZ"):
         for i in range(5):
@@ -76,6 +85,7 @@ def _sample_bars_df() -> pl.DataFrame:
 
 
 def test_export_and_import_snapshot_roundtrip_excludes_seed_and_preserves_presets(tmp_path: Path):
+    """测试快照导出导入往返自动剔除演示数据并保留用户自定义预设 / Test snapshot export/import roundtrip excludes seed data and preserves user presets."""
     src_repo = MarketRepository(tmp_path / "src_data")
     src_repo.upsert_stocks(_sample_stocks_df())
     all_bars = _sample_bars_df()
@@ -89,7 +99,7 @@ def test_export_and_import_snapshot_roundtrip_excludes_seed_and_preserves_preset
     assert archive_path.exists()
 
     dst_repo = MarketRepository(tmp_path / "dst_data")
-    # Save a custom preset before importing snapshot — must stay intact
+    # 导入快照前先保存一条自定义预设，导入后必须保持完整 / Save a custom preset before importing snapshot — must stay intact
     save_preset(
         dst_repo,
         "custom_keep",
@@ -104,6 +114,7 @@ def test_export_and_import_snapshot_roundtrip_excludes_seed_and_preserves_preset
 
 
 def test_import_snapshot_rejects_path_traversal(tmp_path: Path):
+    """测试快照导入拒绝包含路径穿越（..）的恶意压缩包 / Test snapshot import rejects tar archives containing path traversal entries."""
     bad_tar = tmp_path / "bad.tar.gz"
     with tarfile.open(bad_tar, "w:gz") as tar:
         payload = b"evil"
@@ -117,6 +128,7 @@ def test_import_snapshot_rejects_path_traversal(tmp_path: Path):
 
 
 def test_download_and_import_snapshot_streams_tarball(tmp_path: Path, monkeypatch):
+    """测试从 URL 流式下载快照包并回调进度且完成导入 / Test streaming snapshot tarball download with progress callbacks and import."""
     src_repo = MarketRepository(tmp_path / "src_data")
     src_repo.upsert_stocks(_sample_stocks_df().filter(pl.col("symbol") == "000001.SZ"))
     src_repo.upsert_daily_bars(
@@ -152,7 +164,8 @@ def test_download_and_import_snapshot_streams_tarball(tmp_path: Path, monkeypatc
 
 
 def test_app_lifespan_auto_loads_local_snapshot_and_handles_missing_remote(tmp_path: Path, monkeypatch):
-    # First create a clean snapshot from a temp source repo
+    """测试应用启动时自动加载本地快照并在远程 404 时优雅降级为空闲状态 / Test app lifespan auto-loads local snapshot and gracefully degrades on remote 404."""
+    # 先从临时源仓库导出一个干净快照包 / First create a clean snapshot from a temp source repo
     src_repo = MarketRepository(tmp_path / "src")
     src_repo.upsert_stocks(_sample_stocks_df().filter(pl.col("symbol") == "000001.SZ"))
     src_repo.upsert_daily_bars(
@@ -161,7 +174,7 @@ def test_app_lifespan_auto_loads_local_snapshot_and_handles_missing_remote(tmp_p
     exported = export_snapshot_archive(src_repo)
     snap_bytes = Path(exported["path"]).read_bytes()
 
-    # Case A: Local snapshot exists on startup with empty data/
+    # 场景 A：data/ 为空时启动自动加载本地快照 / Case A: Local snapshot exists on startup with empty data/
     proj_a = tmp_path / "proj_a"
     (proj_a / "configs").mkdir(parents=True)
     (proj_a / "configs" / "settings.yaml").write_text(
@@ -183,7 +196,7 @@ def test_app_lifespan_auto_loads_local_snapshot_and_handles_missing_remote(tmp_p
         assert td["latest"] == "2026-11-24"
         assert client_a.get("/api/sync/snapshot/info").json()["local_snapshot_exists"] is True
 
-    # Case B: Remote snapshot 404 on startup degrades gracefully to idle with no errors
+    # 场景 B：远程快照返回 404 时启动优雅降级为 idle 且无报错 / Case B: Remote snapshot 404 on startup degrades gracefully to idle with no errors
     proj_b = tmp_path / "proj_b"
     (proj_b / "configs").mkdir(parents=True)
     (proj_b / "configs" / "settings.yaml").write_text(
@@ -215,6 +228,7 @@ def test_app_lifespan_auto_loads_local_snapshot_and_handles_missing_remote(tmp_p
 
 
 def test_env_overrides_provider_priority_and_workflow_yaml_valid(monkeypatch):
+    """测试环境变量覆盖数据源优先级与并发数及 GitHub Actions 快照工作流 YAML 合法性 / Test env overrides for provider priority/concurrency and snapshot workflow YAML validity."""
     monkeypatch.setenv("QUANT4ME_PROVIDER_PRIORITY", "sina, tencent, eastmoney")
     monkeypatch.setenv("QUANT4ME_SYNC_CONCURRENCY", "16")
     settings = load_settings(get_project_root())

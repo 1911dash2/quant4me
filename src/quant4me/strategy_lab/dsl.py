@@ -1,3 +1,5 @@
+"""AI 策略实验室声明式 DSL Schema 与指标目录定义 / Declarative Strategy DSL schema and supported indicator catalog for AI Strategy Lab."""
+
 from __future__ import annotations
 
 import re
@@ -109,6 +111,8 @@ ConditionOp = Literal["gt", "gte", "lt", "lte", "eq", "cross_up", "cross_down", 
 
 
 class OperandSpec(BaseModel):
+    """条件表达式操作数规格（技术指标或可调常量）/ Operand specification in a condition expression (indicator or tunable constant)."""
+
     kind: Literal["indicator", "constant"]
     name: str | None = None
     params: dict[str, Any] = Field(default_factory=dict)
@@ -118,6 +122,7 @@ class OperandSpec(BaseModel):
 
     @model_validator(mode="after")
     def _validate_operand(self) -> "OperandSpec":
+        """校验操作数类型并补全默认指标参数 / Validate operand fields and populate default indicator parameters."""
         if self.kind == "indicator":
             if not self.name or self.name not in INDICATOR_CATALOG:
                 raise ValueError(f"Unsupported indicator name: {self.name}")
@@ -133,6 +138,8 @@ class OperandSpec(BaseModel):
 
 
 class LeafCondition(BaseModel):
+    """单个原子选股条件节点（支持连续/近期时间窗口语义）/ Atomic leaf condition node supporting streak and within-days temporal semantics."""
+
     id: str = "cond_1"
     label: str = ""
     op: ConditionOp
@@ -143,6 +150,7 @@ class LeafCondition(BaseModel):
 
     @model_validator(mode="after")
     def _validate_leaf(self) -> "LeafCondition":
+        """校验二元运算符必须提供右操作数 / Ensure binary operators specify a right operand."""
         if self.op in {"is_true", "is_false"}:
             return self
         if self.right is None:
@@ -151,6 +159,8 @@ class LeafCondition(BaseModel):
 
 
 class ConditionGroup(BaseModel):
+    """逻辑条件组合节点（AND / OR 嵌套树）/ Logical condition group node (nested AND / OR tree)."""
+
     model_config = ConfigDict(extra="forbid")
 
     logic: Literal["and", "or"] = "and"
@@ -161,6 +171,17 @@ ConditionGroup.model_rebuild()
 
 
 class StrategyDSL(BaseModel):
+    """完整 AI 选股策略 DSL 定义（含股票池配置与条件树）/ Complete AI stock selection strategy DSL with universe config and condition tree.
+
+    Attributes:
+        strategy_id: 策略唯一标识符 / Unique strategy identifier.
+        display_name: 策略展示名称 / Strategy display name.
+        description: 策略描述 / Strategy description.
+        explanation: 条件拆解说明列表 / Human-readable condition explanations.
+        universe: 选股范围配置 / Universe filter configuration.
+        root: 根逻辑条件组 / Root logical condition group.
+    """
+
     strategy_id: str = Field(default="lab_draft")
     display_name: str = Field(default="AI 生成选股策略")
     description: str = Field(default="")
@@ -169,9 +190,11 @@ class StrategyDSL(BaseModel):
     root: ConditionGroup
 
     def iter_leaves(self) -> list[LeafCondition]:
+        """遍历并返回条件树中的所有叶子条件节点 / Traverse and return all LeafCondition nodes in the tree."""
         leaves: list[LeafCondition] = []
 
         def _walk(node: Union[LeafCondition, ConditionGroup]) -> None:
+            """递归遍历条件树节点 / Recursively walk condition tree nodes."""
             if isinstance(node, LeafCondition):
                 leaves.append(node)
             else:
@@ -182,6 +205,7 @@ class StrategyDSL(BaseModel):
         return leaves
 
     def required_domains(self) -> list[str]:
+        """推断策略运行所需的数据域（bars / sentiment / valuation）/ Infer required data domains (bars, sentiment, valuation) from leaf indicators."""
         domains: set[str] = {"bars"}
         for leaf in self.iter_leaves():
             for op in (leaf.left, leaf.right):
@@ -191,6 +215,7 @@ class StrategyDSL(BaseModel):
         return sorted(domains)
 
     def required_lookback_days(self) -> int:
+        """估算策略指标及时间窗口所需的最大历史回溯天数 / Estimate minimum historical lookback trading days required by indicators and temporal windows."""
         max_lb = 5
         for leaf in self.iter_leaves():
             extra = max(leaf.streak_days, leaf.within_days) - 1
@@ -205,7 +230,7 @@ class StrategyDSL(BaseModel):
         return max_lb
 
     def extract_tunable_params(self) -> dict[str, dict[str, Any]]:
-        """Collect all constant operands annotated with param_key for ParamModel generation."""
+        """提取所有带 param_key 标注的常量操作数用于生成 ParamModel / Collect all constant operands annotated with param_key for ParamModel generation."""
         out: dict[str, dict[str, Any]] = {}
         for leaf in self.iter_leaves():
             for op in (leaf.left, leaf.right):
@@ -217,6 +242,7 @@ class StrategyDSL(BaseModel):
         return out
 
     def with_param_overrides(self, overrides: dict[str, Any] | None) -> "StrategyDSL":
+        """返回应用外部参数覆盖后的深拷贝 StrategyDSL / Return a deep-copied StrategyDSL with parameter overrides applied."""
         if not overrides:
             return self
         cloned = self.model_copy(deep=True)

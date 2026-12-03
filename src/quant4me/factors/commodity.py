@@ -1,3 +1,5 @@
+"""大宗商品价差合成、跨期雷达监控与个股异步关联因子模块 / Commodity spread synthesis, cross-sectional radar, and stock as-of linkage factor module."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -12,7 +14,7 @@ def compute_spread_series(
     commodity_bars_df: pl.DataFrame,
     recipe: SpreadRecipe,
 ) -> pl.DataFrame:
-    """Compute a linear commodity spread/margin series with forward-fill staleness cutoff."""
+    """按配方合成线性大宗商品价差/加工费序列并做前向填充过期截断 / Compute a linear commodity spread/margin series with forward-fill staleness cutoff."""
     if commodity_bars_df.is_empty() or not recipe.legs:
         return pl.DataFrame()
 
@@ -99,7 +101,7 @@ def compute_spread_series(
 
 
 def compute_empirical_percentile(values: list[float], window: int) -> float | None:
-    """Compute empirical percentile (0-100) of the latest value within trailing `window` points."""
+    """计算最新值在最近window个样本中的经验分位数（0~100）/ Compute empirical percentile (0-100) of the latest value within trailing `window` points."""
     if not values:
         return None
     win = values[-window:] if len(values) > window else values
@@ -112,6 +114,7 @@ def compute_empirical_percentile(values: list[float], window: int) -> float | No
 
 
 def _compute_pct_over_lag(prices: list[float], lag: int) -> float | None:
+    """计算最新价格相对lag期前的涨跌幅百分比 / Compute percentage change of latest price relative to `lag` periods ago."""
     if len(prices) <= lag:
         return None
     base = prices[-1 - lag]
@@ -122,6 +125,7 @@ def _compute_pct_over_lag(prices: list[float], lag: int) -> float | None:
 
 
 def _compute_streak_days(prices: list[float]) -> int:
+    """统计最近连续上涨（正数）或下跌（负数）的天数 / Count consecutive up (positive) or down (negative) days ending at the latest price."""
     if len(prices) < 2:
         return 0
     streak = 0
@@ -148,7 +152,7 @@ def compute_commodity_radar(
     links: list[CommodityStockLink] | None = None,
     target_date: dt.date | None = None,
 ) -> list[dict[str, Any]]:
-    """Compute cross-sectional radar metrics, percentiles, and anomaly tags for commodities and spreads."""
+    """计算大宗商品及合成价差的截面雷达指标、历史分位与异动信号标签 / Compute cross-sectional radar metrics, percentiles, and anomaly tags for commodities and spreads."""
     meta_map: dict[str, dict[str, Any]] = {}
     if not meta_df.is_empty():
         for r in meta_df.iter_rows(named=True):
@@ -305,7 +309,7 @@ def compute_commodity_radar(
             }
         )
 
-    # Sort: items with bars first (spreads/commodities with signals & higher 20D pct), empty at bottom
+    # 排序：有行情数据的品种优先（按异动信号数与20日涨幅降序），无数据品种置底 / Sort: items with bars first (spreads/commodities with signals & higher 20D pct), empty at bottom
     results.sort(
         key=lambda x: (
             0 if x["bar_count"] > 0 else 1,
@@ -325,8 +329,9 @@ def attach_commodity_features_asof(
     lookback_days: int = 20,
     max_tolerance_days: int = 15,
 ) -> pl.DataFrame:
-    """Strictly backward-looking as-of join attaching primary linked commodity factors to stock bars.
+    """严格向后as-of连接，将主关联大宗商品因子附加到股票行情上 / Strictly backward-looking as-of join attaching primary linked commodity factors to stock bars.
 
+    零未来函数保证：每个股票交易日仅可见 trade_date <= 当天 的商品观测值。
     Zero lookahead guarantee: only commodity observations with commodity.trade_date <= stock.trade_date
     are ever visible at each stock trading day.
     """
@@ -347,7 +352,7 @@ def attach_commodity_features_asof(
     ):
         return stock_bars_df.with_columns(empty_cols)
 
-    # Select primary product link per stock (product role preferred, highest weight)
+    # 为每只股票选择主关联大宗商品（优先产品角色且权重最高）/ Select primary product link per stock (product role preferred, highest weight)
     product_links = links_df.filter(
         (pl.col("role") == "product") & (pl.col("direction") == "positive")
     )
@@ -378,7 +383,7 @@ def attach_commodity_features_asof(
             pl.col("linked_commodity_symbol").alias("linked_commodity_name")
         )
 
-    # Purely causal trailing features on commodity series (NO negative shifts)
+    # 纯因果向后滚动商品序列特征（严禁负向偏移）/ Purely causal trailing features on commodity series (NO negative shifts)
     lb = max(1, int(lookback_days))
     comm_feat = (
         commodity_bars_df.sort(["symbol", "trade_date"])

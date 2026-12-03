@@ -1,3 +1,5 @@
+"""选股策略抽象基类与信号输出规范化模块 / Abstract base class for strategies and signal DataFrame normalization."""
+
 from __future__ import annotations
 
 import inspect
@@ -11,7 +13,7 @@ from quant4me.core.models import StrategyContext, UniverseConfig
 
 
 def normalize_strategy_signals_df(df: pl.DataFrame) -> pl.DataFrame:
-    """Ensure optional volume-centric signal columns exist so non-volume strategies stay compatible."""
+    """补全可选的量能维度信号列，确保非量能强依赖策略输出格式一致 / Ensure optional volume-centric signal columns exist so non-volume strategies stay compatible."""
     if df.is_empty():
         return df
     exprs: list[pl.Expr] = []
@@ -38,7 +40,14 @@ def normalize_strategy_signals_df(df: pl.DataFrame) -> pl.DataFrame:
 
 
 class BaseStrategy(ABC):
-    """Base plugin class for composable vectorized A-share strategies."""
+    """可组合向量化 A 股选股策略插件基类 / Base plugin class for composable vectorized A-share strategies.
+
+    Attributes:
+        strategy_id: 策略唯一标识符 / Unique strategy identifier.
+        display_name: 策略前端展示名称 / Human-readable strategy display name.
+        description: 策略逻辑说明 / Strategy description.
+        ParamModel: Pydantic 参数校验模型类 / Pydantic parameter schema class.
+    """
 
     strategy_id: ClassVar[str]
     display_name: ClassVar[str]
@@ -47,10 +56,12 @@ class BaseStrategy(ABC):
 
     @classmethod
     def default_params(cls) -> dict[str, Any]:
+        """返回策略默认参数字典 / Return default strategy parameters as a dict."""
         return cls.ParamModel().model_dump()
 
     @classmethod
     def param_schema(cls) -> dict[str, Any]:
+        """返回策略参数的 JSON Schema / Return JSON Schema of the strategy parameters."""
         return cls.ParamModel.model_json_schema()
 
     def run_scan(
@@ -61,7 +72,7 @@ class BaseStrategy(ABC):
         universe: UniverseConfig,
         context: StrategyContext | None = None,
     ) -> pl.DataFrame:
-        """Invoke scan_signals_df (passing context if accepted) and normalize output columns."""
+        """调用 scan_signals_df（若支持则传入 context）并规范化输出列 / Invoke scan_signals_df (passing context if accepted) and normalize output columns."""
         sig = inspect.signature(self.scan_signals_df)
         if "context" in sig.parameters:
             df = self.scan_signals_df(
@@ -88,11 +99,11 @@ class BaseStrategy(ABC):
         params: BaseModel,
         universe: UniverseConfig,
     ) -> pl.DataFrame:
-        """Return a Polars DataFrame containing all signal hits across the provided bars.
+        """扫描输入行情并返回包含全部命中信号的 Polars DataFrame / Return a Polars DataFrame containing all signal hits across the provided bars.
 
-        Core output columns:
+        核心输出列 / Core output columns:
           symbol, code, name, board, is_st, trade_date, close, pct_chg,
           volume, amount, turnover, matched_rule
-        Optional volume-window columns (auto-defaulted if omitted):
+        可选量能窗口列（缺省时自动补全）/ Optional volume-window columns (auto-defaulted if omitted):
           anchor_date, offset_days, anchor_volume, trigger_volume, volume_ratio
         """

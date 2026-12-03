@@ -1,3 +1,10 @@
+"""
+大宗/化工品景气雷达、价差配方与股票联动测试 / Tests for commodity cycle radar, spread recipes, and stock linkage.
+
+验证商品代码归一化与表隔离、CSV/在线解析器、价差陈旧度截断、零未来函数共振回测、v1/v2 快照兼容及 API/UI 闭环 /
+Verifies symbol normalization, table isolation, CSV/provider parsers, spread staleness cutoff, zero-lookahead backtest, v1/v2 snapshot compatibility, and API/UI end-to-end.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -45,6 +52,7 @@ from quant4me.strategies.chem_cycle_resonance import (
 
 
 def test_commodity_symbol_normalization_and_table_isolation(tmp_path: Path):
+    """测试商品代码归一化、演示数据加载不污染股票表及真实 CSV 数据保留 / Test commodity symbol normalization, stock table isolation during seed load, and real CSV preservation."""
     assert normalize_commodity_symbol("pta") == "CHEM.PTA.SPOT"
     assert normalize_commodity_symbol("chem.sa.spot") == "CHEM.SA.SPOT"
     assert normalize_commodity_symbol("fut.ta") == "FUT.TA.SPOT"
@@ -56,7 +64,7 @@ def test_commodity_symbol_normalization_and_table_isolation(tmp_path: Path):
     repo = MarketRepository(tmp_path / "data")
     repo.ensure_commodity_baseline()
 
-    # Verify stock tables remain completely empty when seeding commodities
+    # 验证加载商品演示数据时股票表保持完全为空 / Verify stock tables remain completely empty when seeding commodities
     csvc = CommodityService(repo)
     st = asyncio.run(csvc.load_seed_commodities(years=1))
     assert not st.running
@@ -70,7 +78,7 @@ def test_commodity_symbol_normalization_and_table_isolation(tmp_path: Path):
     assert comm_sum["synced_commodities"] >= 15
     assert comm_sum["total_bars"] > 1000
 
-    # Insert one real CSV-sourced commodity row and ensure clean(purge_seed=True) preserves it
+    # 插入一条真实 CSV 来源的商品记录，确保清理演示数据时予以保留 / Insert one real CSV-sourced commodity row and ensure clean(purge_seed=True) preserves it
     repo.upsert_commodity_bars(
         pl.DataFrame(
             [
@@ -92,6 +100,7 @@ def test_commodity_symbol_normalization_and_table_isolation(tmp_path: Path):
 
 
 def test_csv_importer_long_and_wide_and_provider_parsers(tmp_path: Path):
+    """测试长表/宽表 CSV 导入及东财、新浪期货、生意社 HTML 解析器 / Test long/wide CSV importer and Eastmoney, Sina futures, and SunSirs HTML parsers."""
     repo = MarketRepository(tmp_path / "data")
     repo.ensure_commodity_baseline()
     meta_df = repo.load_commodities()
@@ -175,7 +184,8 @@ def test_csv_importer_long_and_wide_and_provider_parsers(tmp_path: Path):
 
 
 def test_spread_recipe_staleness_cutoff_prevents_stale_distortion():
-    # PTA updates on Nov 1, 5, 10, 20; PX stops updating after Nov 1 (stale > 10 days on Nov 20!)
+    """测试价差配方陈旧度截断防止过期腿价格扭曲价差序列 / Test spread recipe staleness cutoff prevents stale leg quotes from distorting spread series."""
+    # PTA 在 11 月 1、5、10、20 日更新；PX 在 11 月 1 日后停更（11 月 20 日陈旧天数 > 10） / PTA updates on Nov 1, 5, 10, 20; PX stops updating after Nov 1 (stale > 10 days on Nov 20!)
     bars = pl.DataFrame(
         [
             {"symbol": "CHEM.PTA.SPOT", "trade_date": dt.date(2026, 11, 1), "price": 5000.0},
@@ -197,12 +207,13 @@ def test_spread_recipe_staleness_cutoff_prevents_stale_distortion():
     )
     sp = compute_spread_series(bars, recipe)
     dates = sp["trade_date"].to_list()
-    # Nov 1 (stale=0), Nov 5 (stale=4), Nov 10 (stale=9) are valid; Nov 20 (stale=19 > 10) must be dropped
+    # 11月1日(陈旧0天)、5日(4天)、10日(9天)有效；20日(19天 > 10)必须剔除 / Nov 1 (stale=0), Nov 5 (stale=4), Nov 10 (stale=9) are valid; Nov 20 (stale=19 > 10) must be dropped
     assert dates == [dt.date(2026, 11, 1), dt.date(2026, 11, 5), dt.date(2026, 11, 10)]
     assert sp["price"][0] == round(5000.0 - 0.655 * 7000.0, 2)
 
 
 def test_zero_lookahead_asof_and_chem_cycle_resonance_backtest(tmp_path: Path):
+    """测试零前视偏差 as-of 关联及化工周期共振策略选股与评估闭环 / Test zero-lookahead as-of join and ChemCycleResonanceStrategy screening/evaluation loop."""
     repo = MarketRepository(tmp_path / "data")
     repo.ensure_commodity_baseline()
 
@@ -277,11 +288,11 @@ def test_zero_lookahead_asof_and_chem_cycle_resonance_backtest(tmp_path: Path):
         context=ctx,
     )
     hit_dates = sigs["trade_date"].to_list()
-    # Must NEVER trigger on or before day 35 despite the massive +30% commodity surge starting on day 36!
+    # 第 36 天起商品暴涨 +30%，但第 35 天及之前绝不可提前触发信号！ / Must NEVER trigger on or before day 35 despite the massive +30% commodity surge starting on day 36!
     assert all(d >= dates[36] for d in hit_dates)
     assert len(hit_dates) > 0
 
-    # Full ScreeningService + SignalEvaluator + K-line inspection closed loop
+    # 完整的选股服务 + 信号评估 + K 线标记闭环测试 / Full ScreeningService + SignalEvaluator + K-line inspection closed loop
     screen_res = ScreeningService(repo).run_screen(
         strategy_id="chem_cycle_resonance",
         target_date=dates[-1].isoformat(),
@@ -305,6 +316,7 @@ def test_zero_lookahead_asof_and_chem_cycle_resonance_backtest(tmp_path: Path):
 
 
 def test_snapshot_roundtrip_and_v1_backward_compatibility(tmp_path: Path):
+    """测试 v1 纯股票快照向后兼容导入与 v2 含商品快照往返导出导入 / Test v1 stock-only snapshot backward compatibility and v2 commodity-included snapshot roundtrip."""
     src_repo = MarketRepository(tmp_path / "src")
     src_repo.ensure_commodity_baseline()
     src_repo.upsert_stocks(
@@ -391,6 +403,7 @@ def test_snapshot_roundtrip_and_v1_backward_compatibility(tmp_path: Path):
 
 
 def test_commodity_api_and_ui_end_to_end(tmp_path: Path):
+    """测试大宗商品雷达、序列、CSV 导入、映射/价差增删改查及前端页面 JS 语法 / Test commodity radar API, series, CSV import, mapping/spread CRUD, and UI JS syntax."""
     project_root = Path(__file__).resolve().parent.parent
     shutil.copytree(project_root / "configs", tmp_path / "configs")
     client = TestClient(create_app(project_root=tmp_path))

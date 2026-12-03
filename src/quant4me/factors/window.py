@@ -1,3 +1,5 @@
+"""锚点日T+后续T+k窗口放量联动评估模块 / Vectorized anchor-day T and followup T+k window volume-ratio evaluation module."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -8,6 +10,15 @@ import polars as pl
 
 @dataclass(frozen=True)
 class FollowupRuleSpec:
+    """锚点后第k日量比规则定义 / Rule specification for followup day T+k relative to anchor day T.
+
+    Attributes:
+        offset: 相对锚点日T的活跃交易日偏移量k / Active trading-day offset k after anchor day T.
+        min_ratio: 最小量比下限 / Minimum volume ratio threshold.
+        max_ratio: 最大量比上限（可选）/ Optional maximum volume ratio upper bound.
+        label: 规则展示标签（可选）/ Optional display label for the rule.
+    """
+
     offset: int
     min_ratio: float
     max_ratio: float | None = None
@@ -23,8 +34,9 @@ def evaluate_anchor_followup(
     trigger_expr: pl.Expr | None = None,
     exclude_suspended: bool = True,
 ) -> pl.DataFrame:
-    """Vectorized Anchor T + Followup T+k volume ratio evaluator.
+    """向量化评估锚点日T与后续T+k日量比触发条件 / Vectorized Anchor T + Followup T+k volume ratio evaluator.
 
+    按标的在活跃交易日（非停牌且成交量>0）序列上计算偏移，确保锚点日T不为零成交量且T+k干净跳过停牌缺口。
     Computes shifts over active (non-suspended, volume > 0) trading sessions per symbol
     so that anchor day T is never zero-volume and T+k skips halt gaps cleanly.
     """
@@ -85,15 +97,15 @@ def evaluate_anchor_followup(
     if hits.is_empty():
         return hits
 
-    # Resolve primary anchor metadata from matching rules (highest volume ratio if OR, or first match)
-    # Build expressions selecting the matching rule with the largest ratio when multiple match
+    # 从命中规则中解析主锚点元数据（OR模式下取首条命中或最大量比规则）/ Resolve primary anchor metadata from matching rules (highest volume ratio if OR, or first match)
+    # 构造当多条规则同时命中时选取对应元数据的表达式 / Build expressions selecting the matching rule with the largest ratio when multiple match
     offset_expr: pl.Expr | None = None
     anchor_date_expr: pl.Expr | None = None
     anchor_vol_expr: pl.Expr | None = None
     ratio_out_expr: pl.Expr | None = None
     rule_label_expr: pl.Expr | None = None
 
-    # Reverse iterate so earlier rule wins ties, or pick first matching rule cleanly
+    # 逆序遍历，使排在前面的规则在平局时优先生效 / Reverse iterate so earlier rule wins ties, or pick first matching rule cleanly
     for i in reversed(range(len(rules))):
         rule = rules[i]
         cond_c = pl.col(f"_cond_{i}")
@@ -113,7 +125,7 @@ def evaluate_anchor_followup(
             ratio_out_expr = pl.when(cond_c).then(pl.col(f"_ratio_{i}")).otherwise(ratio_out_expr)
             rule_label_expr = pl.when(cond_c).then(label_piece).otherwise(rule_label_expr)
 
-    # If multiple rules matched in OR mode, also append extra matched summary if useful
+    # 若AND模式下多条规则同时命中，拼接所有命中规则的汇总标签 / If multiple rules matched in AND mode, also append extra matched summary if useful
     if combine_mode == "and" and len(rules) > 1:
         parts = [
             pl.format(

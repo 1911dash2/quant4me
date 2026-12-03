@@ -1,3 +1,5 @@
+"""量化技术指标表达式与前复权（QFQ）双轨计算因子模块 / Quantitative technical indicator expressions and QFQ dual-track factor module."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -11,44 +13,54 @@ from quant4me.core.indicators import (
 
 
 def ma_expr(field: str = "close", window: int = 20) -> pl.Expr:
+    """计算指定字段的N日简单移动平均（SMA）表达式 / N-day simple moving average (SMA) expression."""
     return pl.col(field).cast(pl.Float64).rolling_mean(window_size=window).over("symbol")
 
 
 def ema_expr(field: str = "close", window: int = 20) -> pl.Expr:
+    """计算指定字段的N日指数移动平均（EMA）表达式 / N-day exponential moving average (EMA) expression."""
     return pl.col(field).cast(pl.Float64).ewm_mean(span=window, adjust=False).over("symbol")
 
 
 def vol_ma_expr(metric: str = "volume", window: int = 5) -> pl.Expr:
+    """计算成交量指标的N日移动平均表达式 / N-day moving average expression for a volume metric."""
     return pl.col(metric).cast(pl.Float64).rolling_mean(window_size=window).over("symbol")
 
 
 def vol_ratio_expr(metric: str = "volume", window: int = 5) -> pl.Expr:
+    """计算成交量指标相对其N日均线的量比表达式 / Volume ratio expression relative to its N-day moving average."""
     ma = vol_ma_expr(metric=metric, window=window)
     return pl.when(ma > 0).then(pl.col(metric).cast(pl.Float64) / ma).otherwise(None)
 
 
 def ret_n_expr(window: int = 5, price_col: str = "close") -> pl.Expr:
+    """计算N日区间涨跌幅百分比表达式 / N-day return percentage expression."""
     prev = pl.col(price_col).cast(pl.Float64).shift(window).over("symbol")
     return pl.when(prev > 0).then((pl.col(price_col).cast(pl.Float64) / prev - 1.0) * 100.0).otherwise(None)
 
 
 def high_n_expr(window: int = 20, high_col: str = "high") -> pl.Expr:
+    """计算含当日的N日滚动最高价表达式 / N-day rolling highest high expression (inclusive)."""
     return pl.col(high_col).cast(pl.Float64).rolling_max(window_size=window).over("symbol")
 
 
 def prev_high_n_expr(window: int = 20, high_col: str = "high") -> pl.Expr:
+    """计算截至昨日（不含当日）的N日滚动最高价表达式 / Prior N-day rolling highest high expression (excluding today)."""
     return pl.col(high_col).cast(pl.Float64).shift(1).rolling_max(window_size=window).over("symbol")
 
 
 def low_n_expr(window: int = 20, low_col: str = "low") -> pl.Expr:
+    """计算含当日的N日滚动最低价表达式 / N-day rolling lowest low expression (inclusive)."""
     return pl.col(low_col).cast(pl.Float64).rolling_min(window_size=window).over("symbol")
 
 
 def prev_low_n_expr(window: int = 20, low_col: str = "low") -> pl.Expr:
+    """计算截至昨日（不含当日）的N日滚动最低价表达式 / Prior N-day rolling lowest low expression (excluding today)."""
     return pl.col(low_col).cast(pl.Float64).shift(1).rolling_min(window_size=window).over("symbol")
 
 
 def amplitude_expr() -> pl.Expr:
+    """计算日内振幅百分比表达式 / Intraday amplitude percentage expression."""
     return (
         pl.when(pl.col("pre_close") > 0)
         .then((pl.col("high") - pl.col("low")) / pl.col("pre_close") * 100.0)
@@ -57,11 +69,12 @@ def amplitude_expr() -> pl.Expr:
 
 
 def amount_yi_expr() -> pl.Expr:
+    """计算成交额（亿元）表达式 / Turnover amount in 100-million CNY (yi) expression."""
     return pl.col("amount").cast(pl.Float64) / 1e8
 
 
 def vwap_bias_pct_expr() -> pl.Expr:
-    """Percentage deviation of raw close from intraday VWAP = amount / (volume * 100)."""
+    """计算原始收盘价相对日内成交均价 VWAP = amount / (volume * 100) 的偏离百分比 / Percentage deviation of raw close from intraday VWAP = amount / (volume * 100)."""
     vwap = (
         pl.when((pl.col("volume") > 0) & (pl.col("amount") > 0))
         .then(pl.col("amount").cast(pl.Float64) / (pl.col("volume").cast(pl.Float64) * 100.0))
@@ -75,6 +88,7 @@ def vwap_bias_pct_expr() -> pl.Expr:
 
 
 def limit_threshold_pct_expr() -> pl.Expr:
+    """返回基于板块与ST属性的涨跌停百分比阈值表达式 / Price limit percentage threshold expression by board and ST status."""
     return (
         pl.when(pl.col("is_st"))
         .then(4.85)
@@ -87,15 +101,17 @@ def limit_threshold_pct_expr() -> pl.Expr:
 
 
 def is_limit_up_expr() -> pl.Expr:
+    """涨停判定布尔表达式 / Boolean expression for limit-up detection."""
     return (pl.col("pct_chg") >= limit_threshold_pct_expr()) & (pl.col("volume") > 0)
 
 
 def is_limit_down_expr() -> pl.Expr:
+    """跌停判定布尔表达式 / Boolean expression for limit-down detection."""
     return (pl.col("pct_chg") <= -limit_threshold_pct_expr()) & (pl.col("volume") > 0)
 
 
 def cross_up_col_expr(left_col: str, right_col: str) -> pl.Expr:
-    """Golden cross over materialized columns (avoids nested window functions)."""
+    """基于已物化列的金叉判定表达式（避免嵌套窗口函数）/ Golden cross over materialized columns (avoids nested window functions)."""
     return (
         (pl.col(left_col).shift(1).over("symbol") <= pl.col(right_col).shift(1).over("symbol"))
         & (pl.col(left_col) > pl.col(right_col))
@@ -103,7 +119,7 @@ def cross_up_col_expr(left_col: str, right_col: str) -> pl.Expr:
 
 
 def cross_down_col_expr(left_col: str, right_col: str) -> pl.Expr:
-    """Death cross over materialized columns (avoids nested window functions)."""
+    """基于已物化列的死叉判定表达式（避免嵌套窗口函数）/ Death cross over materialized columns (avoids nested window functions)."""
     return (
         (pl.col(left_col).shift(1).over("symbol") >= pl.col(right_col).shift(1).over("symbol"))
         & (pl.col(left_col) < pl.col(right_col))
@@ -115,7 +131,7 @@ def wrap_temporal_col_expr(
     streak_days: int = 1,
     within_days: int = 1,
 ) -> pl.Expr:
-    """Apply trailing streak or within-N-days rolling window on a boolean column."""
+    """对布尔条件列应用连续满足天数或N日内发生过的时序窗口封装 / Apply trailing streak or within-N-days rolling window on a boolean column."""
     base = pl.col(cond_col).fill_null(False).cast(pl.Int32)
     if streak_days > 1:
         expr: pl.Expr = base.rolling_sum(window_size=streak_days).over("symbol") >= streak_days
@@ -127,7 +143,7 @@ def wrap_temporal_col_expr(
 
 
 def ensure_qfq_price_cols(df: pl.DataFrame, adjust_prices: bool = True) -> pl.DataFrame:
-    """Materialize qfq_open/qfq_high/qfq_low/qfq_close without mutating raw OHLC columns."""
+    """在不修改原始OHLC列的前提下物化前复权价格列（qfq_open/high/low/close）/ Materialize qfq_open/qfq_high/qfq_low/qfq_close without mutating raw OHLC columns."""
     if df.is_empty():
         return df.with_columns(
             [
@@ -160,6 +176,7 @@ def ensure_macd_cols(
     signal: int = 9,
     price_col: str = "close",
 ) -> tuple[pl.DataFrame, tuple[str, str, str]]:
+    """确保并返回MACD指标列名（DIF/DEA/HIST），若缺失则自动计算 / Ensure and return MACD column names (DIF, DEA, HIST), computing if absent."""
     dif_col = f"_macd_dif_{fast}_{slow}_{signal}"
     dea_col = f"_macd_dea_{fast}_{slow}_{signal}"
     hist_col = f"_macd_hist_{fast}_{slow}_{signal}"
@@ -187,6 +204,7 @@ def ensure_kdj_cols(
     low_col: str = "low",
     close_col: str = "close",
 ) -> tuple[pl.DataFrame, tuple[str, str, str]]:
+    """确保并返回KDJ指标列名（K/D/J），若缺失则自动计算 / Ensure and return KDJ column names (K, D, J), computing if absent."""
     k_col = f"_kdj_k_{n}_{m1}_{m2}"
     d_col = f"_kdj_d_{n}_{m1}_{m2}"
     j_col = f"_kdj_j_{n}_{m1}_{m2}"
@@ -212,6 +230,7 @@ def ensure_rsi_cols(
     window: int = 14,
     price_col: str = "close",
 ) -> tuple[pl.DataFrame, str]:
+    """确保并返回RSI指标列名，若缺失则自动计算 / Ensure and return RSI column name, computing if absent."""
     rsi_col = f"_rsi_{window}"
     if rsi_col in df.columns:
         return df, rsi_col
@@ -225,6 +244,7 @@ def ensure_boll_cols(
     num_std: float = 2.0,
     price_col: str = "close",
 ) -> tuple[pl.DataFrame, tuple[str, str, str, str]]:
+    """确保并返回布林带列名（中轨/上轨/下轨/带宽），若缺失则自动计算 / Ensure and return Bollinger Bands column names (mid, upper, lower, width), computing if absent."""
     std_tag = str(num_std).replace(".", "p")
     mid_col = f"_boll_mid_{window}_{std_tag}"
     up_col = f"_boll_upper_{window}_{std_tag}"
@@ -251,6 +271,7 @@ def ensure_boll_pct_b_col(
     num_std: float = 2.0,
     price_col: str = "close",
 ) -> tuple[pl.DataFrame, str]:
+    """确保并返回布林带%B位置指标列名，若缺失则自动计算 / Ensure and return Bollinger %B column name, computing if absent."""
     std_tag = str(num_std).replace(".", "p")
     pctb_col = f"_boll_pct_b_{window}_{std_tag}"
     if pctb_col in df.columns:
@@ -275,6 +296,7 @@ def ensure_atr_cols(
     low_col: str = "low",
     close_col: str = "close",
 ) -> tuple[pl.DataFrame, tuple[str, str]]:
+    """确保并返回真实波幅均值ATR及其百分比列名，若缺失则自动计算 / Ensure and return ATR and ATR-percentage column names, computing if absent."""
     atr_col = f"_atr_{window}"
     atr_pct_col = f"_atr_pct_{window}"
     if atr_col in df.columns and atr_pct_col in df.columns:
@@ -325,6 +347,7 @@ def ensure_adx_cols(
     low_col: str = "low",
     close_col: str = "close",
 ) -> tuple[pl.DataFrame, tuple[str, str, str]]:
+    """确保并返回趋向指标列名（+DI/-DI/ADX），若缺失则自动计算 / Ensure and return directional movement columns (+DI, -DI, ADX), computing if absent."""
     pdi_col = f"_plus_di_{window}"
     mdi_col = f"_minus_di_{window}"
     adx_col = f"_adx_{window}"
@@ -415,6 +438,7 @@ def ensure_cci_cols(
     low_col: str = "low",
     close_col: str = "close",
 ) -> tuple[pl.DataFrame, str]:
+    """确保并返回顺势指标CCI列名，若缺失则自动计算 / Ensure and return Commodity Channel Index (CCI) column name, computing if absent."""
     cci_col = f"_cci_{window}"
     if cci_col in df.columns:
         return df, cci_col
@@ -453,6 +477,7 @@ def ensure_wr_cols(
     low_col: str = "low",
     close_col: str = "close",
 ) -> tuple[pl.DataFrame, str]:
+    """确保并返回威廉指标WR列名，若缺失则自动计算 / Ensure and return Williams %R column name, computing if absent."""
     wr_col = f"_wr_{window}"
     if wr_col in df.columns:
         return df, wr_col
@@ -484,6 +509,7 @@ def ensure_mfi_cols(
     low_col: str = "low",
     close_col: str = "close",
 ) -> tuple[pl.DataFrame, str]:
+    """确保并返回资金流量指标MFI列名，若缺失则自动计算 / Ensure and return Money Flow Index (MFI) column name, computing if absent."""
     mfi_col = f"_mfi_{window}"
     if mfi_col in df.columns:
         return df, mfi_col
@@ -531,7 +557,7 @@ def ensure_obv_cols(
     window: int = 20,
     close_col: str = "close",
 ) -> tuple[pl.DataFrame, str]:
-    """Normalized stationary OBV ratio in [-100, 100] over trailing window."""
+    """计算并确保区间归一化平稳OBV能量潮比率列名（范围[-100, 100]）/ Normalized stationary OBV ratio in [-100, 100] over trailing window."""
     obv_col = f"_obv_norm_{window}"
     if obv_col in df.columns:
         return df, obv_col
@@ -570,14 +596,14 @@ def ensure_obv_cols(
 
 
 def with_technical_factors(df: pl.DataFrame, adjust_prices: bool = True) -> pl.DataFrame:
-    """Attach the complete quantitative technical indicator suite using QFQ dual-track prices."""
+    """使用前复权双轨价格体系附加全套量化技术指标 / Attach the complete quantitative technical indicator suite using QFQ dual-track prices."""
     if df.is_empty():
         return df
 
     out = df.sort(["symbol", "trade_date"])
     out = ensure_qfq_price_cols(out, adjust_prices=adjust_prices)
 
-    # Moving averages & EMAs on QFQ close
+    # 基于前复权收盘价计算简单均线与指数均线 / Moving averages & EMAs on QFQ close
     out = out.with_columns(
         [
             ma_expr("qfq_close", 5).alias("ma5"),

@@ -1,3 +1,5 @@
+"""本地确定性 A 股模拟行情数据提供器，使用隔离的 999xxx 测试代码 / Deterministic local A-share market simulator using isolated 999xxx test symbols."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -9,7 +11,7 @@ import polars as pl
 
 from quant4me.providers.base import DataProvider
 
-# Synthetic 999xxx test-only symbols so demo data can never impersonate real A-share stocks
+# 使用 999xxx 合成测试代码，确保演示数据不会与真实 A 股代码混淆 / Synthetic 999xxx test-only symbols so demo data can never impersonate real A-share stocks
 _SEED_STOCKS: list[tuple[str, str, str | None, str, bool]] = [
     ("999001.SH", "[演示]沪主龙头A", "2001-08-27", "sh_main", False),
     ("999002.SH", "[演示]沪主金融B", "2007-03-01", "sh_main", False),
@@ -51,6 +53,7 @@ _SEED_STOCKS: list[tuple[str, str, str | None, str, bool]] = [
 
 
 def _generate_trading_days(start_date: dt.date, end_date: dt.date) -> list[dt.date]:
+    """生成指定区间内的模拟交易日历（剔除周末与主要节假日） / Generate simulated trading days within date range (excluding weekends and major holidays)."""
     days: list[dt.date] = []
     cur = start_date
     while cur <= end_date:
@@ -67,17 +70,19 @@ def _generate_trading_days(start_date: dt.date, end_date: dt.date) -> list[dt.da
 
 
 class SeedDataProvider(DataProvider):
-    """Deterministic local A-share market simulator using isolated 999xxx test symbols."""
+    """基于隔离 999xxx 测试代码的确定性本地 A 股市场模拟器 / Deterministic local A-share market simulator using isolated 999xxx test symbols."""
 
     name = "seed"
 
     def __init__(self, reference_end_date: dt.date | None = None) -> None:
+        """初始化模拟提供器并对齐最近工作日作为基准截止日 / Initialize seed provider and align reference end date to latest weekday."""
         today = reference_end_date or dt.date.today()
         while today.weekday() >= 5:
             today -= dt.timedelta(days=1)
         self.end_date = today
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """返回预设的 999xxx 演示股票列表 / Return preset 999xxx demo stock list."""
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         rows = []
         recent_ipo = (self.end_date - dt.timedelta(days=15)).isoformat()
@@ -101,6 +106,7 @@ class SeedDataProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """确定性生成指定模拟标的的日线 OHLCV 行情 / Deterministically generate daily OHLCV bars for a seed symbol."""
         norm = symbol.strip().upper()
         trading_days = _generate_trading_days(start_date, end_date)
         seed_int = int(hashlib.md5(norm.encode("utf-8")).hexdigest()[:8], 16)
@@ -221,6 +227,7 @@ class SeedDataProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """确定性生成 999xxx 模拟标的的日频估值与市值序列 / Deterministically generate daily valuation and market cap series for 999xxx seed symbols."""
         norm = symbol.strip().upper()
         if not norm.startswith("999"):
             return pl.DataFrame()
@@ -262,6 +269,7 @@ class SeedDataProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """确定性生成基准指数的模拟日线行情 / Deterministically generate simulated daily bars for benchmark indices."""
         norm = index_symbol.strip().upper()
         names = {
             "000300.SH": "沪深300",

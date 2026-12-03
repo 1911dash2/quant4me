@@ -1,3 +1,10 @@
+"""
+统一策略选股扫描服务 / Unified strategy stock screening service.
+
+负责加载行情、多周期重采样、股票池过滤、执行策略扫描并记录运行历史 /
+Handles bar loading, multi-period resampling, universe filtering, strategy scanning, and run history recording.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -27,9 +34,10 @@ from quant4me.universe.filter import (
 
 
 class ScreeningService:
-    """Executes single-date or date-range stock screening using the unified strategy plugin engine."""
+    """使用统一策略插件引擎执行单日或区间选股扫描 / Executes single-date or date-range stock screening using the unified strategy plugin engine."""
 
     def __init__(self, repo: MarketRepository) -> None:
+        """初始化选股服务并绑定行情数据仓库 / Initialize screening service with a market repository."""
         self.repo = repo
 
     def run_screen(
@@ -44,6 +52,7 @@ class ScreeningService:
         limit: int = 1000,
         period: KlinePeriod | None = None,
     ) -> ScreenResponse:
+        """执行指定策略在单日或日期区间内的选股扫描并返回命中结果 / Run single-date or date-range screening for the specified strategy and return hits."""
         t0 = time.perf_counter()
         eff_strategy_id = strategy_id
         eff_params_dict = params_dict or {}

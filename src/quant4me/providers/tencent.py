@@ -1,3 +1,5 @@
+"""腾讯财经 HTTP 行情数据提供器，支持 K 线与批量快照元数据查询 / HTTP provider using Tencent Finance K-line and batch quote metadata endpoints."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -23,17 +25,20 @@ _HEADERS = {
 
 
 class TencentProvider(DataProvider):
-    """HTTP provider using Tencent Finance K-line and quote endpoints."""
+    """基于腾讯财经 K 线与行情接口的 HTTP 数据提供器 / HTTP provider using Tencent Finance K-line and quote endpoints."""
 
     name = "tencent"
 
     def __init__(self, timeout: float = 8.0) -> None:
+        """初始化腾讯财经提供器与请求超时 / Initialize Tencent Finance provider with HTTP timeout."""
         self.timeout = timeout
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """腾讯源不提供全量列表接口，返回空 DataFrame / Tencent endpoint does not provide full stock list; returns empty DataFrame."""
         return pl.DataFrame()
 
     async def fetch_quotes_meta(self, symbols: list[str]) -> pl.DataFrame:
+        """批量查询个股实时快照中的名称与板块元数据 / Batch fetch stock name and board metadata from Tencent quote snapshots."""
         if not symbols:
             return pl.DataFrame()
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
@@ -73,9 +78,10 @@ class TencentProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """拉取个股不复权与前复权日线行情并推算复权因子 / Fetch raw and QFQ daily bars for a symbol and derive adj_factor."""
         norm = normalize_symbol(symbol)
         tx_code = to_tencent_code(norm)
-        # Fetch slightly earlier so the first bar on/after start_date has an accurate prev_close
+        # 提前多拉取 14 天，确保 start_date 当日或之后的首根 K 线拥有准确前收盘价 / Fetch slightly earlier so the first bar on/after start_date has an accurate prev_close
         query_start = start_date - dt.timedelta(days=14)
         s_str = query_start.isoformat()
         e_str = end_date.isoformat()
@@ -120,7 +126,7 @@ class TencentProvider(DataProvider):
             c = float(item[2])
             h = float(item[3])
             l = float(item[4])
-            vol = float(item[5])  # Tencent daily volume is in lots (手)
+            vol = float(item[5])  # 腾讯日线成交量单位为手 / Tencent daily volume is in lots (手)
             amount = 0.0
             if len(item) >= 9 and isinstance(item[8], (int, float, str)):
                 try:

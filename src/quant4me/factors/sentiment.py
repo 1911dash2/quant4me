@@ -1,3 +1,5 @@
+"""市场宽度、涨跌停情绪与截面成交热度聚合因子模块 / Market breadth, limit-up sentiment, and cross-sectional turnover heat factor module."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -27,7 +29,7 @@ def compute_market_sentiment_daily(
     stocks_df: pl.DataFrame | None = None,
     adjust_prices: bool = True,
 ) -> pl.DataFrame:
-    """Aggregate cross-sectional daily market breadth, limit-up heat, and turnover ratios."""
+    """按交易日聚合全市场截面宽度、涨跌停热度与成交额比率 / Aggregate cross-sectional daily market breadth, limit-up heat, and turnover ratios."""
     if bars_df.is_empty():
         return pl.DataFrame(
             schema={
@@ -137,7 +139,7 @@ def with_sentiment_factors(
     min_cross_section: int = 15,
     adjust_prices: bool = True,
 ) -> pl.DataFrame:
-    """Attach market sentiment columns onto bars with single-stock slice distortion protection."""
+    """将市场情绪指标附加到个股行情并防止单股切片失真 / Attach market sentiment columns onto bars with single-stock slice distortion protection."""
     if df.is_empty():
         return df
 

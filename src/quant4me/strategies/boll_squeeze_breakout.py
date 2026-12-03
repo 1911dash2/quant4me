@@ -1,3 +1,5 @@
+"""布林带收口蓄势与多因子放量突破策略 / Bollinger Band squeeze accumulation and multi-factor volume breakout strategy."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -11,6 +13,8 @@ from quant4me.universe.filter import apply_universe_filter, attach_stock_meta
 
 
 class BollSqueezeBreakoutParams(BaseModel):
+    """布林收口突破策略参数模型 / Parameter model for the Bollinger squeeze breakout strategy."""
+
     max_prev_boll_width: float = Field(
         default=18.0,
         gt=1.0,
@@ -43,6 +47,15 @@ class BollSqueezeBreakoutParams(BaseModel):
 
 @register_strategy
 class BollSqueezeBreakoutStrategy(BaseStrategy):
+    """布林收口蓄势 + 多因子放量突破策略实现 / Bollinger squeeze accumulation + multi-factor breakout strategy.
+
+    Attributes:
+        strategy_id: 策略唯一标识 / Unique strategy identifier.
+        display_name: 策略展示名称 / Display name.
+        description: 策略描述 / Strategy description.
+        ParamModel: 参数校验模型 / Parameter validation model.
+    """
+
     strategy_id = "boll_squeeze_breakout"
     display_name = "布林收口蓄势 + 多因子放量突破"
     description = (
@@ -59,6 +72,7 @@ class BollSqueezeBreakoutStrategy(BaseStrategy):
         universe: UniverseConfig,
         context: StrategyContext | None = None,
     ) -> pl.DataFrame:
+        """扫描布林收口突破信号并计算多因子综合评分 / Scan Bollinger squeeze breakout signals and compute composite multi-factor scores."""
         if bars_df.is_empty():
             return bars_df
 

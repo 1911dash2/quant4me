@@ -1,3 +1,10 @@
+"""
+股票行情异步数据同步与增量补齐服务 / Async stock market data sync and incremental backfill service.
+
+支持演示数据加载、指定标的同步、抽样同步、智能水位线双向补齐、全市场渐进同步及快照导入 /
+Supports seed data loading, symbol sync, sample sync, smart min/max watermark backfill, progressive full-market sync, and snapshot import.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -19,18 +26,21 @@ from quant4me.storage.repository import MarketRepository
 
 
 def _roll_forward_weekday(d: dt.date) -> dt.date:
+    """若日期落在周末则向后顺延至最近的工作日 / Roll a weekend date forward to the next weekday."""
     while d.weekday() >= 5:
         d += dt.timedelta(days=1)
     return d
 
 
 def _roll_backward_weekday(d: dt.date) -> dt.date:
+    """若日期落在周末则向前退回至最近的工作日 / Roll a weekend date backward to the previous weekday."""
     while d.weekday() >= 5:
         d -= dt.timedelta(days=1)
     return d
 
 
 def _parse_optional_date(val: str | dt.date | None) -> dt.date | None:
+    """解析可选日期字符串或日期对象，无效时返回 None / Parse an optional date string or date object, returning None if invalid."""
     if val is None or val == "":
         return None
     if isinstance(val, dt.date):
@@ -47,7 +57,7 @@ def resolve_sync_window(
     end_date: str | dt.date | None = None,
     reference_today: dt.date | None = None,
 ) -> tuple[dt.date, dt.date]:
-    """Resolve [start_date, end_date] sync window, defaulting to recent 1 year."""
+    """解析 [start_date, end_date] 同步日期窗口，默认回溯最近 1 年 / Resolve [start_date, end_date] sync window, defaulting to recent 1 year."""
     end_dt = _parse_optional_date(end_date) or reference_today or dt.date.today()
     start_dt = _parse_optional_date(start_date)
     if start_dt is None:
@@ -64,7 +74,7 @@ def plan_symbol_fetch_ranges(
     window_start: dt.date,
     window_end: dt.date,
 ) -> list[tuple[dt.date, dt.date]]:
-    """Compute minimal backward (min_date) and forward (max_date) missing date ranges for a stock."""
+    """计算单只股票在目标窗口内向过去（min_date）与向未来（max_date）的最小缺失日期区间 / Compute minimal backward (min_date) and forward (max_date) missing date ranges for a stock."""
     _ = symbol
     eff_end = _roll_backward_weekday(window_end)
     eff_start = _roll_forward_weekday(window_start)
@@ -90,13 +100,13 @@ def plan_symbol_fetch_ranges(
 
     ranges: list[tuple[dt.date, dt.date]] = []
 
-    # Backward fill when target window reaches earlier than existing min_date
+    # 当目标窗口早于现有 min_date 时向历史方向补齐 / Backward fill when target window reaches earlier than existing min_date
     if not (ipo_dt is not None and min_dt <= ipo_dt + dt.timedelta(days=5)):
         back_end = _roll_backward_weekday(min_dt - dt.timedelta(days=1))
         if eff_start <= back_end:
             ranges.append((eff_start, back_end))
 
-    # Forward fill when target window extends past existing max_date
+    # 当目标窗口晚于现有 max_date 时向最新日期方向补齐 / Forward fill when target window extends past existing max_date
     fwd_start = _roll_forward_weekday(max_dt + dt.timedelta(days=1))
     if fwd_start <= eff_end:
         ranges.append((fwd_start, eff_end))
@@ -105,7 +115,7 @@ def plan_symbol_fetch_ranges(
 
 
 class DataSyncService:
-    """Progressive async data ingestion coordinator supporting seed, symbol, sample, backfill, and full-market sync."""
+    """渐进式异步行情数据同步协调器，支持演示数据、指定标的、抽样、智能补齐与全市场同步 / Progressive async data ingestion coordinator supporting seed, symbol, sample, backfill, and full-market sync."""
 
     def __init__(
         self,
@@ -116,6 +126,7 @@ class DataSyncService:
         seed_provider: DataProvider | None = None,
         provider_priority: list[str] | None = None,
     ) -> None:
+        """初始化数据同步服务及数据源链路 / Initialize data sync service and provider pipeline."""
         self.repo = repo
         self.concurrency = concurrency
         self.chunk_size = chunk_size
@@ -128,9 +139,11 @@ class DataSyncService:
         self._task: asyncio.Task | None = None
 
     def get_status(self) -> SyncStatus:
+        """获取当前同步任务状态副本 / Return a copy of the current sync status."""
         return self.status.model_copy()
 
     async def load_seed_data(self, years: int = 3) -> SyncStatus:
+        """生成并加载内置 A 股与大宗商品演示行情数据 / Generate and load built-in seed A-share and commodity bar data."""
         seed = self._seed_provider or SeedDataProvider()
         end_date = getattr(seed, "end_date", dt.date.today())
         start_date = end_date - dt.timedelta(days=365 * years + 15)
@@ -172,9 +185,11 @@ class DataSyncService:
         return self.get_status()
 
     def _purge_seed_before_live_sync(self) -> None:
+        """在拉取真实行情前清除本地演示数据 / Purge synthetic seed data before syncing live market quotes."""
         self.repo.clean_invalid_and_seed_data(purge_seed=True, purge_truncated_max_bars=0)
 
     async def _ensure_live_stock_list(self) -> pl.DataFrame:
+        """确保本地股票元数据清单完整（含上市日期） / Ensure live stock metadata list (including list_date) is populated locally."""
         stocks_df = self.repo.load_stocks()
         if stocks_df.height < 500:
             live_stocks = await self.provider.fetch_stock_list()
@@ -190,7 +205,7 @@ class DataSyncService:
                     self.repo.upsert_stocks(live_stocks)
                     stocks_df = self.repo.load_stocks()
             except Exception:
-                # Existing >=500 stocks metadata is sufficient to proceed even if list_date refresh fails
+                # 现有 >=500 只股票元数据已足够继续同步，即使上市日期刷新失败也不阻塞 / Existing >=500 stocks metadata is sufficient to proceed even if list_date refresh fails
                 pass
         return stocks_df
 
@@ -200,6 +215,7 @@ class DataSyncService:
         window_start: dt.date,
         window_end: dt.date,
     ) -> tuple[list[tuple[str, list[tuple[dt.date, dt.date]]]], int]:
+        """为一批股票代码生成增量拉取区间计划并统计已覆盖跳过数量 / Build incremental fetch range plans for symbols and count already-covered skips."""
         state_map = self.repo.get_sync_state_map()
         stocks_df = self.repo.load_stocks()
         list_date_map: dict[str, str | None] = {}
@@ -229,7 +245,7 @@ class DataSyncService:
         start_date: str | dt.date | None = None,
         end_date: str | dt.date | None = None,
     ) -> SyncStatus:
-        """Smartly backfill existing local stocks for [min_date backward, max_date forward] gaps."""
+        """智能补齐本地已有股票在 [min_date 向前, max_date 向后] 之间的缺失行情区间 / Smartly backfill existing local stocks for [min_date backward, max_date forward] gaps."""
         self._purge_seed_before_live_sync()
         w_start, w_end = resolve_sync_window(years=years, start_date=start_date, end_date=end_date)
         existing_syms = sorted(self.repo.get_synced_symbols())
@@ -277,6 +293,7 @@ class DataSyncService:
         start_date: str | dt.date | None = None,
         end_date: str | dt.date | None = None,
     ) -> SyncStatus:
+        """同步指定股票代码列表在目标时间窗口内的日线行情 / Sync daily bars for specified stock symbols within the target date window."""
         norm_symbols = []
         for s in symbols:
             s = s.strip()
@@ -332,6 +349,7 @@ class DataSyncService:
         start_date: str | dt.date | None = None,
         end_date: str | dt.date | None = None,
     ) -> SyncStatus:
+        """从全市场股票清单中抽样同步指定数量标的的日线行情 / Sample and sync daily bars for a subset of A-share symbols."""
         self._purge_seed_before_live_sync()
         w_start, w_end = resolve_sync_window(years=years, start_date=start_date, end_date=end_date)
         self.status = SyncStatus(
@@ -378,12 +396,14 @@ class DataSyncService:
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> SyncStatus:
+        """在后台异步任务中启动指定模式的行情同步 / Start a background asyncio task for the requested sync mode."""
         if self._task and not self._task.done():
             raise RuntimeError("已有同步任务正在运行，请等待完成或先停止当前任务")
 
         self._cancel_requested = False
 
         async def _runner() -> None:
+            """后台同步协程执行入口 / Background sync coroutine runner."""
             try:
                 if mode == "symbols":
                     await self.sync_symbols(
@@ -412,7 +432,7 @@ class DataSyncService:
                 self.status.errors.append(str(exc))
 
         self._task = asyncio.create_task(_runner())
-        # Give event loop a tick so initial status reflects running state
+        # 让出事件循环一帧以使初始状态反映运行中状态 / Give event loop a tick so initial status reflects running state
         await asyncio.sleep(0.05)
         return self.get_status()
 
@@ -422,7 +442,7 @@ class DataSyncService:
         file_path: str | Path | None = None,
         auto_startup: bool = False,
     ) -> SyncStatus:
-        """Load baseline stocks + bars Parquet snapshot from local file or remote release URL."""
+        """从本地文件或远程 Release URL 加载基线股票与日线 Parquet 快照 / Load baseline stocks + bars Parquet snapshot from local file or remote release URL."""
         self.status = SyncStatus(
             running=True,
             mode="snapshot",
@@ -436,6 +456,7 @@ class DataSyncService:
                 res = await asyncio.to_thread(import_snapshot_archive, self.repo, Path(file_path))
             elif url:
                 def _on_prog(done_b: int, total_b: int) -> None:
+                    """更新快照下载进度状态文本 / Update snapshot download progress status."""
                     self.status.completed = max(1, done_b // 1024)
                     self.status.total = max(1, total_b // 1024) if total_b > 0 else 0
                     done_mb = done_b / 1048576.0
@@ -493,10 +514,12 @@ class DataSyncService:
         file_path: str | Path | None = None,
         auto_startup: bool = False,
     ) -> SyncStatus:
+        """启动后台异步快照导入任务 / Start a background asyncio task to import a snapshot."""
         if self._task and not self._task.done():
             raise RuntimeError("已有同步任务正在运行，请等待完成或先停止当前任务")
 
         async def _runner() -> None:
+            """后台快照导入协程 / Background snapshot import runner."""
             try:
                 await self.import_snapshot(url=url, file_path=file_path, auto_startup=auto_startup)
             except Exception as exc:
@@ -510,6 +533,7 @@ class DataSyncService:
         return self.get_status()
 
     def stop_sync(self) -> SyncStatus:
+        """请求在当前批次写入完成后暂停同步任务 / Request graceful pause of the running sync task after current chunk."""
         self._cancel_requested = True
         if self.status.running:
             self.status.message = "正在等待当前批次写入完成后暂停..."
@@ -521,6 +545,7 @@ class DataSyncService:
         start_date: str | dt.date | None = None,
         end_date: str | dt.date | None = None,
     ) -> None:
+        """执行全市场渐进式增量同步流程 / Execute progressive full-market incremental sync."""
         self._purge_seed_before_live_sync()
         w_start, w_end = resolve_sync_window(years=years, start_date=start_date, end_date=end_date)
         self.status = SyncStatus(
@@ -559,6 +584,7 @@ class DataSyncService:
         skipped_count: int = 0,
         window_label: str = "",
     ) -> None:
+        """按分块与信号量并发执行多只股票的增量拉取与落盘写入 / Concurrently fetch and persist symbol plans in chunks with semaphore control."""
         total = len(plans)
         self.status.mode = mode  # type: ignore[assignment]
         self.status.total = total
@@ -577,6 +603,7 @@ class DataSyncService:
             async def _fetch_plan(
                 sym: str, ranges: list[tuple[dt.date, dt.date]]
             ) -> tuple[str, pl.DataFrame | None, str]:
+                """拉取单只股票的所有缺失日期区间并合并 / Fetch and concatenate all missing date ranges for a single symbol."""
                 async with sem:
                     if self._cancel_requested:
                         return sym, None, "cancelled"

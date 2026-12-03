@@ -1,3 +1,10 @@
+"""
+行情数据校验与仓库质量审计测试 / Tests for bar data validation and repository quality auditing.
+
+验证异常 OHLCV 行剔除、演示数据与截断数据清理及 999 演示代码隔离 /
+Verifies invalid OHLCV row filtering, seed/truncated bar purging, and isolated 999 seed codes.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -10,6 +17,7 @@ from quant4me.storage.repository import MarketRepository
 
 
 def test_validate_bars_df_drops_invalid_and_fixes_wick_bounds():
+    """测试 validate_bars_df 剔除无效价格与高低点倒挂行 / Test validate_bars_df drops invalid price and inverted high/low rows."""
     raw = pl.DataFrame(
         [
             {
@@ -51,6 +59,7 @@ def test_validate_bars_df_drops_invalid_and_fixes_wick_bounds():
 
 
 def test_audit_and_clean_purges_seed_and_truncated_bars(tmp_path):
+    """测试质量审计与清理功能移除演示股及截断残缺标的 / Test audit and clean purges seed and truncated bar symbols."""
     repo = MarketRepository(tmp_path / "data")
     stocks = pl.DataFrame(
         [
@@ -167,6 +176,7 @@ def test_audit_and_clean_purges_seed_and_truncated_bars(tmp_path):
 
 
 def test_seed_provider_uses_isolated_999_codes():
+    """测试演示数据源使用隔离的 999 前缀代码与演示名称前缀 / Test SeedDataProvider uses isolated 999 codes and demo name prefixes."""
     import asyncio
 
     seed = SeedDataProvider()

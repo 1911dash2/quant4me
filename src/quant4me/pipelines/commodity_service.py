@@ -1,3 +1,10 @@
+"""
+大宗/化工品行情同步与景气雷达服务 / Commodity sync and cycle radar service.
+
+负责大宗商品数据同步、CSV 导入、价差/雷达指标计算及股票联动查询 /
+Orchestrates commodity sync, CSV import, spread/radar computation, and stock linkage queries.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -28,6 +35,7 @@ from quant4me.storage.repository import MarketRepository
 
 
 def _percentile_val(sorted_vals: list[float], q: float) -> float | None:
+    """计算已排序数值列表的分位数 / Compute the quantile value from a sorted list of floats."""
     if not sorted_vals:
         return None
     if len(sorted_vals) == 1:
@@ -40,7 +48,7 @@ def _percentile_val(sorted_vals: list[float], q: float) -> float | None:
 
 
 class CommodityService:
-    """Orchestrates commodity sync, CSV import, spread/radar computation, and stock linkage queries."""
+    """协调大宗商品同步、CSV 导入、价差与雷达计算及股票联动查询 / Orchestrates commodity sync, CSV import, spread/radar computation, and stock linkage queries."""
 
     def __init__(
         self,
@@ -49,6 +57,7 @@ class CommodityService:
         seed_provider: CommodityProvider | None = None,
         concurrency: int = 6,
     ) -> None:
+        """初始化商品服务实例与数据源 / Initialize commodity service with repository and providers."""
         self.repo = repo
         self.providers: list[CommodityProvider] = (
             providers
@@ -61,9 +70,11 @@ class CommodityService:
         self._task: asyncio.Task | None = None
 
     def get_sync_status(self) -> CommoditySyncStatus:
+        """获取当前商品同步任务状态副本 / Return a copy of the current commodity sync status."""
         return self.status.model_copy()
 
     def _load_meta_objects(self, symbols: list[str] | None = None) -> list[CommodityMeta]:
+        """加载商品元数据对象列表并支持按代码过滤 / Load commodity metadata objects optionally filtered by symbols."""
         self.repo.ensure_commodity_baseline()
         df = self.repo.load_commodities()
         if df.is_empty():
@@ -88,6 +99,7 @@ class CommodityService:
         ]
 
     async def load_seed_commodities(self, years: int = 3) -> CommoditySyncStatus:
+        """生成并加载内置大宗/化工品演示行情数据 / Generate and load built-in seed commodity bar series."""
         seed = self._seed_provider or SeedCommodityProvider()
         end_date = getattr(seed, "end_date", dt.date.today())
         start_date = end_date - dt.timedelta(days=365 * years + 15)
@@ -130,6 +142,7 @@ class CommodityService:
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> CommoditySyncStatus:
+        """从在线数据源同步指定或全部大宗商品历史行情 / Sync historical commodity bars for specified or all symbols from online providers."""
         end_dt = dt.date.fromisoformat(end_date) if end_date else dt.date.today()
         start_dt = (
             dt.date.fromisoformat(start_date)
@@ -139,7 +152,7 @@ class CommodityService:
         if start_dt > end_dt:
             raise ValueError("起始日不能晚于截止日")
 
-        # Purge synthetic seed commodity data before syncing real quotes
+        # 同步真实行情前清除合成演示数据 / Purge synthetic seed commodity data before syncing real quotes
         self.repo.clean_invalid_and_seed_data(purge_seed=True, purge_truncated_max_bars=0)
         metas = self._load_meta_objects(symbols=symbols)
         if not metas:
@@ -165,6 +178,7 @@ class CommodityService:
         frames: list[pl.DataFrame] = []
 
         async def _sync_one(meta: CommodityMeta) -> None:
+            """并发拉取单个商品品种的行情序列 / Concurrently fetch bar series for a single commodity symbol."""
             async with sem:
                 self.status.current_symbol = meta.symbol
                 fetched = False
@@ -210,10 +224,12 @@ class CommodityService:
         start_date: str | None = None,
         end_date: str | None = None,
     ) -> CommoditySyncStatus:
+        """启动后台异步商品行情同步任务 / Start a background asynchronous commodity sync task."""
         if self._task is not None and not self._task.done():
             raise RuntimeError("已有商品数据同步任务正在运行")
 
         async def _runner() -> None:
+            """后台同步任务执行协程 / Background sync task runner coroutine."""
             try:
                 if mode == "seed":
                     await self.load_seed_commodities(years=max(1, int(round(years))))
@@ -240,6 +256,7 @@ class CommodityService:
         default_symbol: str | None = None,
         encoding: str | None = None,
     ) -> dict[str, Any]:
+        """解析并导入 CSV 字节流中的商品行情数据 / Parse and import commodity bars from raw CSV bytes."""
         self.repo.ensure_commodity_baseline()
         meta_df = self.repo.load_commodities()
         bars_df, new_meta_rows = CsvCommodityImporter.parse_csv_bytes(
@@ -269,6 +286,7 @@ class CommodityService:
         default_symbol: str | None = None,
         encoding: str | None = None,
     ) -> dict[str, Any]:
+        """从本地 CSV 文件路径读取并导入商品行情 / Read and import commodity bars from a local CSV file path."""
         path = Path(file_path)
         if not path.exists():
             raise FileNotFoundError(f"CSV 文件不存在: {path}")
@@ -285,6 +303,7 @@ class CommodityService:
         signal_tag: str | None = None,
         search: str | None = None,
     ) -> dict[str, Any]:
+        """获取大宗商品景气雷达总览并支持分类、信号和关键词筛选 / Get commodity cycle radar overview with category, signal, and keyword filters."""
         self.repo.ensure_commodity_baseline()
         meta_df = self.repo.load_commodities()
         bars_df = self.repo.load_commodity_bars()
@@ -334,6 +353,7 @@ class CommodityService:
         limit: int = 1500,
         period: KlinePeriod = "day",
     ) -> dict[str, Any]:
+        """查询单个商品或价差组合的历史序列、分位数及联动股票 / Query historical bar series, percentiles, and linked stocks for a commodity or spread."""
         self.repo.ensure_commodity_baseline()
         norm = normalize_commodity_symbol(symbol)
         recipes = self.repo.list_spread_recipes()
@@ -379,7 +399,7 @@ class CommodityService:
             }
             links = self.repo.list_commodity_stock_links(commodity_symbol=norm)
 
-        # Deduplicate linked stocks preserving highest weight
+        # 按最高权重保留顺序去重联动股票 / Deduplicate linked stocks preserving highest weight
         seen_stocks: dict[str, dict[str, Any]] = {}
         for ln in links:
             if ln.stock_symbol not in seen_stocks:
@@ -448,6 +468,7 @@ class CommodityService:
         stock_symbol: str,
         limit: int = 90,
     ) -> dict[str, Any]:
+        """查询指定个股关联的大宗商品景气指标与近期价格序列 / Query linked commodities, cycle radar metrics, and recent price series for a stock."""
         self.repo.ensure_commodity_baseline()
         norm_stock = normalize_symbol(stock_symbol)
         links = self.repo.list_commodity_stock_links(stock_symbol=norm_stock)

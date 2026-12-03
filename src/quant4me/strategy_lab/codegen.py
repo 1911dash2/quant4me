@@ -1,3 +1,5 @@
+"""独立策略代码生成器，将 StrategyDSL 渲染为零 strategy_lab 依赖的 BaseStrategy Python 源码 / Standalone Python code generator rendering StrategyDSL into a zero-strategy_lab-dependency BaseStrategy file."""
+
 from __future__ import annotations
 
 import ast
@@ -9,6 +11,7 @@ from quant4me.strategy_lab.dsl import ConditionGroup, LeafCondition, OperandSpec
 
 
 def _pascal_case(sid: str) -> str:
+    """将 snake_case 策略 ID 转换为 PascalCase 类名前缀 / Convert a snake_case strategy_id into a PascalCase class name prefix."""
     parts = [p for p in re.split(r"[^a-zA-Z0-9]+", sid) if p]
     return "".join(p[:1].upper() + p[1:] for p in parts) or "LabStrategy"
 
@@ -31,6 +34,7 @@ _SENTIMENT_DIRECT_COLS = {
 
 
 def _emit_indicator_code(op: OperandSpec, col_name: str, lines: list[str], emitted: set[str]) -> str:
+    """为指标操作数生成对应的 Polars 因子计算代码行（避免重复计算）/ Emit Polars indicator computation code lines for an operand while deduplicating columns."""
     name = op.name or ""
     p = op.params or {}
     if name in {
@@ -212,6 +216,7 @@ def _emit_indicator_code(op: OperandSpec, col_name: str, lines: list[str], emitt
 
 
 def _ind_col_key(op: OperandSpec) -> str:
+    """生成指标列在生成代码中的唯一列名 / Generate the deterministic column name for an indicator in emitted code."""
     params = op.params or {}
     name = op.name or ""
     if name in {
@@ -238,6 +243,7 @@ def _ind_col_key(op: OperandSpec) -> str:
 
 
 def _emit_operand(op: OperandSpec, idx: int, lines: list[str], emitted: set[str]) -> str:
+    """为单个操作数（指标或参数常量）生成列计算代码 / Emit column assignment code for an operand (indicator or parameter constant)."""
     if op.kind == "indicator":
         return _emit_indicator_code(op, _ind_col_key(op), lines, emitted)
     const_col = f"_const_{idx}"
@@ -256,6 +262,7 @@ def _emit_group(
     emitted: set[str],
     counter: list[int],
 ) -> str | None:
+    """递归为 ConditionGroup 条件树生成向量化 Polars 过滤代码 / Recursively emit vectorized Polars filter code for a ConditionGroup tree."""
     if not group.conditions:
         return None
     child_cols: list[str] = []
@@ -310,7 +317,7 @@ def render_standalone_strategy_py(
     dsl: StrategyDSL,
     strategy_id_override: str | None = None,
 ) -> str:
-    """Render a zero-strategy_lab-dependency standalone BaseStrategy .py file."""
+    """将 StrategyDSL 渲染为零 strategy_lab 依赖的独立 BaseStrategy .py 源码 / Render a zero-strategy_lab-dependency standalone BaseStrategy .py file."""
     sid = strategy_id_override or dsl.strategy_id
     cls_prefix = _pascal_case(sid)
     param_cls = f"{cls_prefix}Params"
@@ -368,7 +375,9 @@ def render_standalone_strategy_py(
     desc_lit = json.dumps(dsl.description or dsl.display_name or sid, ensure_ascii=False)
     name_lit = json.dumps(dsl.display_name or sid, ensure_ascii=False)
 
-    code = f'''from __future__ import annotations
+    code = f'''"""自动生成的独立量化选股策略模块 / Auto-generated standalone quantitative stock selection strategy module."""
+
+from __future__ import annotations
 
 import polars as pl
 from pydantic import BaseModel, Field
@@ -434,11 +443,15 @@ _OUTPUT_COLS = [
 
 
 class {param_cls}(BaseModel):
+    """策略可调参数模型 / Tunable strategy parameter model."""
+
 {chr(10).join(param_fields)}
 
 
 @register_strategy
 class {strat_cls}(BaseStrategy):
+    """自动生成的策略实现类 / Auto-generated BaseStrategy implementation."""
+
     strategy_id = {json.dumps(sid, ensure_ascii=False)}
     display_name = {name_lit}
     description = {desc_lit}
@@ -452,6 +465,7 @@ class {strat_cls}(BaseStrategy):
         universe: UniverseConfig,
         context: StrategyContext | None = None,
     ) -> pl.DataFrame:
+        """扫描输入行情并返回命中信号 / Scan input bars and return matched signal hits."""
         if bars_df.is_empty():
             return bars_df.head(0)
 

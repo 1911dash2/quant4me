@@ -1,3 +1,5 @@
+"""兼容环境代理并规避 Linux/WSL2 IPv6 超时的异步 HTTP 客户端工厂 / Async HTTP client factory respecting env proxies and avoiding Linux/WSL2 IPv6 timeouts."""
+
 from __future__ import annotations
 
 import os
@@ -19,7 +21,7 @@ def create_ipv4_client(
     headers: dict[str, str] | None = None,
     timeout: float = 8.0,
 ) -> httpx.AsyncClient:
-    """Create an AsyncClient that respects env proxies and avoids WSL2 IPv6 timeouts on Linux."""
+    """创建支持环境变量代理并避免 Linux/WSL2 下 IPv6 超时的 AsyncClient / Create an AsyncClient that respects env proxies and avoids WSL2 IPv6 timeouts on Linux."""
     has_proxy = any(os.environ.get(key) for key in _PROXY_ENV_KEYS)
     if has_proxy:
         return httpx.AsyncClient(

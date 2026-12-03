@@ -1,3 +1,5 @@
+"""行情数据清洗校验与本地仓库质量审计工具 / Bar data cleaning, validation, and local repository quality auditing utilities."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -10,7 +12,7 @@ if TYPE_CHECKING:
 
 
 def validate_bars_df(df: pl.DataFrame) -> pl.DataFrame:
-    """Clean and validate normalized OHLCV bars before repository persistence."""
+    """在写入仓库前清洗并校验归一化 OHLCV 日线数据 / Clean and validate normalized OHLCV bars before repository persistence."""
     if df.is_empty():
         return df
 
@@ -42,7 +44,7 @@ def validate_bars_df(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def audit_repository_quality(repo: MarketRepository) -> dict[str, Any]:
-    """Audit local repository for fake seed data, truncated bars, OHLC anomalies, and pct_chg mismatches."""
+    """审计本地行情仓库中的模拟种子数据、截断序列、OHLC 异常与涨跌幅偏差 / Audit local repository for fake seed data, truncated bars, OHLC anomalies, and pct_chg mismatches."""
     stocks_df = repo.load_stocks()
     bars_df = repo.load_bars()
     state_map = repo.get_sync_state_map()
@@ -56,7 +58,7 @@ def audit_repository_quality(repo: MarketRepository) -> dict[str, Any]:
         if info.get("source") == "seed" or sym.startswith("999")
     ]
     if "830799.BJ" in state_map and "830799.BJ" not in seed_symbols:
-        # Old pre-cleanup seed symbol
+        # 清理前遗留的旧版种子标的代码 / Old pre-cleanup seed symbol
         seed_symbols.append("830799.BJ")
 
     recent_ipo_cutoff = (dt.date.today() - dt.timedelta(days=20)).isoformat()

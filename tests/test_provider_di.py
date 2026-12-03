@@ -1,3 +1,10 @@
+"""
+数据源依赖注入与组合降级测试 / Tests for DataProvider dependency injection and CompositeProvider fallback.
+
+验证 CompositeProvider 优先级与异常/截断降级、DataSyncService 离线注入及配置文件优先级绑定 /
+Verifies CompositeProvider priority and fallback, DataSyncService offline provider injection, and settings wiring.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -15,6 +22,7 @@ from quant4me.storage.repository import MarketRepository
 
 
 def _make_bars(symbol: str, count: int, start: dt.date = dt.date(2026, 10, 1)) -> pl.DataFrame:
+    """构造指定数量的测试日线行情数据 / Build synthetic daily bars of given count for a symbol."""
     rows = []
     for i in range(count):
         td = start + dt.timedelta(days=i)
@@ -39,6 +47,7 @@ def _make_bars(symbol: str, count: int, start: dt.date = dt.date(2026, 10, 1)) -
 
 
 def _make_stocks(symbols: list[str]) -> pl.DataFrame:
+    """构造测试股票元数据表 / Build synthetic stocks metadata DataFrame."""
     now_iso = dt.datetime.now().isoformat(timespec="seconds")
     rows = []
     for sym in symbols:
@@ -58,6 +67,8 @@ def _make_stocks(symbols: list[str]) -> pl.DataFrame:
 
 
 class _FakeProvider(DataProvider):
+    """用于测试注入与降级的模拟行情数据源 / Mock DataProvider for testing injection and fallback behavior."""
+
     def __init__(
         self,
         name: str,
@@ -65,6 +76,7 @@ class _FakeProvider(DataProvider):
         stocks_df: pl.DataFrame | None = None,
         fail_bars: bool = False,
     ) -> None:
+        """初始化模拟数据源状态 / Initialize mock provider state."""
         self.name = name
         self._bars = bars_by_symbol or {}
         self._stocks = stocks_df if stocks_df is not None else pl.DataFrame()
@@ -73,9 +85,11 @@ class _FakeProvider(DataProvider):
         self.quote_meta_calls: list[list[str]] = []
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """返回预设的模拟股票列表 / Return preset mock stock list."""
         return self._stocks
 
     async def fetch_quotes_meta(self, symbols: list[str]) -> pl.DataFrame:
+        """记录调用并返回模拟个股元信息 / Record call and return mock quote metadata."""
         self.quote_meta_calls.append(list(symbols))
         return _make_stocks(symbols)
 
@@ -85,6 +99,7 @@ class _FakeProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """返回模拟日线行情或按配置抛出异常 / Return mock daily bars or raise error when configured to fail."""
         self.bar_calls.append(symbol)
         if self._fail_bars:
             raise RuntimeError(f"{self.name} simulated failure")
@@ -92,6 +107,7 @@ class _FakeProvider(DataProvider):
 
 
 def test_composite_provider_respects_priority_and_fallback():
+    """测试 CompositeProvider 严格遵循优先级并在异常或截断时自动降级 / Test CompositeProvider respects priority order and falls back on error or truncated data."""
     sym = "600519.SH"
     start = dt.date(2026, 1, 1)
     end = dt.date(2026, 11, 1)
@@ -106,7 +122,7 @@ def test_composite_provider_respects_priority_and_fallback():
     assert beta.bar_calls == [sym]
     assert alpha.bar_calls == []
 
-    # Fallback when primary fails
+    # 主数据源失败时降级至备用数据源 / Fallback when primary fails
     beta_fail = _FakeProvider("beta", fail_bars=True)
     alpha_ok = _FakeProvider("alpha", bars_by_symbol={sym: _make_bars(sym, 10)})
     comp_fail = CompositeProvider(
@@ -116,7 +132,7 @@ def test_composite_provider_respects_priority_and_fallback():
     assert src2 == "alpha"
     assert df2.height == 10
 
-    # Fallback when primary returns truncated (<=5 bars on >60 day window)
+    # 主数据源在 >60 天窗口返回截断数据（<=5 条）时触发降级 / Fallback when primary returns truncated (<=5 bars on >60 day window)
     beta_short = _FakeProvider("beta", bars_by_symbol={sym: _make_bars(sym, 3)})
     alpha_full = _FakeProvider("alpha", bars_by_symbol={sym: _make_bars(sym, 20)})
     comp_short = CompositeProvider(
@@ -126,12 +142,13 @@ def test_composite_provider_respects_priority_and_fallback():
     assert src3 == "alpha"
     assert df3.height == 20
 
-    # Unknown provider name raises ValueError
+    # 未知数据源名称应抛出 ValueError / Unknown provider name raises ValueError
     with pytest.raises(ValueError, match="Unknown provider"):
         CompositeProvider(providers=[alpha], provider_priority=["missing"])
 
 
 def test_data_sync_service_accepts_injected_provider_offline(tmp_path):
+    """测试 DataSyncService 支持离线注入自定义数据源完成同步 / Test DataSyncService accepts an injected offline provider for symbol and sample sync."""
     repo = MarketRepository(tmp_path / "data")
     stocks = _make_stocks(["600519.SH", "000001.SZ", "300750.SZ"])
     fake = _FakeProvider(
@@ -163,6 +180,7 @@ def test_data_sync_service_accepts_injected_provider_offline(tmp_path):
 
 
 def test_settings_provider_priority_wires_into_sync_service(tmp_path):
+    """测试配置文件中的 provider_priority 正确透传至 DataSyncService / Test provider_priority in settings.yaml wires into DataSyncService."""
     cfg_dir = tmp_path / "configs"
     cfg_dir.mkdir(parents=True, exist_ok=True)
     (cfg_dir / "settings.yaml").write_text(

@@ -1,3 +1,10 @@
+"""
+本地行情快照归档与导入服务 / Local market snapshot archive export and import service.
+
+支持将本地股票与大宗商品行情打包为 tar.gz 快照、安全校验解压导入以及流式下载导入 /
+Supports exporting clean stocks/bars and commodities into tar.gz snapshots, safe archive import, and streaming download import.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -30,7 +37,7 @@ def export_snapshot_archive(
     repo: MarketRepository,
     output_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Export clean real stocks/bars (and optional commodities) into a compressed tar.gz."""
+    """将本地清洗后的真实股票与可选大宗商品日线数据导出为压缩 tar.gz 快照包 / Export clean real stocks/bars (and optional commodities) into a compressed tar.gz."""
     repo.clean_invalid_and_seed_data(purge_seed=True, purge_truncated_max_bars=0)
     summary = repo.get_storage_summary()
     if summary["synced_stocks"] <= 0 or not repo.bars_path.exists():
@@ -91,7 +98,7 @@ def import_snapshot_archive(
     repo: MarketRepository,
     archive_path: Path,
 ) -> dict[str, Any]:
-    """Safely extract and import a snapshot archive into the local repository."""
+    """安全校验路径并解压导入快照归档文件至本地数据仓库 / Safely extract and import a snapshot archive into the local repository."""
     if not archive_path.exists():
         raise FileNotFoundError(f"快照文件不存在: {archive_path}")
 
@@ -159,7 +166,7 @@ async def download_and_import_snapshot(
     on_progress: Callable[[int, int], None] | None = None,
     timeout: float = 300.0,
 ) -> dict[str, Any]:
-    """Stream-download snapshot tar.gz from URL and import into repository."""
+    """从指定 URL 流式下载快照 tar.gz 包并导入本地数据仓库 / Stream-download snapshot tar.gz from URL and import into repository."""
     dest = repo.default_snapshot_path()
     dest.parent.mkdir(parents=True, exist_ok=True)
     part = dest.with_suffix(".tar.gz.part")

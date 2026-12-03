@@ -1,3 +1,10 @@
+"""
+区间选股与多信号 K 线标记测试 / Tests for interval screening and multi-signal K-line inspection.
+
+验证现有策略及动态注册新策略对区间扫描、个股评估及多信号 K 线接口的自动支持 /
+Verifies interval screening, single-symbol evaluation, and multi-signal K-line inspection for existing and newly registered strategies.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -20,7 +27,8 @@ from quant4me.universe.filter import apply_universe_filter, attach_stock_meta
 
 
 def _build_multi_event_bars() -> tuple[pl.DataFrame, pl.DataFrame]:
-    # 30 consecutive weekdays starting 2026-10-05
+    """构造包含多次缩量与倍量事件的 30 个工作日测试数据 / Build 30 weekdays of synthetic bars containing multiple shrink/surge events."""
+    # 从 2026-10-05 起连续 30 个工作日 / 30 consecutive weekdays starting 2026-10-05
     days: list[dt.date] = []
     cur = dt.date(2026, 10, 5)
     while len(days) < 30:
@@ -34,15 +42,15 @@ def _build_multi_event_bars() -> tuple[pl.DataFrame, pl.DataFrame]:
         for i, d in enumerate(days):
             vol = 1000.0
             pct = 0.5
-            # Event 1 on 600001.SH: shrink on i=10, T+1 surge 2.6x on i=11
+            # 600001.SH 事件 1：i=10 缩量，i=11 (T+1) 放量 2.6 倍 / Event 1 on 600001.SH: shrink on i=10, T+1 surge 2.6x on i=11
             if sym == "600001.SH":
                 if i == 10:
                     vol = 400.0
                     pct = 0.2
                 elif i == 11:
-                    vol = 1040.0  # 2.6x vs i=10
+                    vol = 1040.0  # 相对 i=10 放量 2.6 倍 / 2.6x vs i=10
                     pct = 4.2
-                # Event 2 on 600001.SH: T on i=20, T+2 surge 3.4x on i=22
+                # 600001.SH 事件 2：i=20 基准日，i=22 (T+2) 放量 3.4 倍 / Event 2 on 600001.SH: T on i=20, T+2 surge 3.4x on i=22
                 elif i == 20:
                     vol = 1000.0
                     pct = 0.4
@@ -50,11 +58,11 @@ def _build_multi_event_bars() -> tuple[pl.DataFrame, pl.DataFrame]:
                     vol = 1200.0
                     pct = 0.5
                 elif i == 22:
-                    vol = 3400.0  # 3.4x vs i=20 (and 2.83x vs i=21)
+                    vol = 3400.0  # 相对 i=20 放量 3.4 倍（相对 i=21 为 2.83 倍） / 3.4x vs i=20 (and 2.83x vs i=21)
                     pct = 5.5
             else:
                 if i == 15:
-                    vol = 2500.0  # 2.5x vs i=14
+                    vol = 2500.0  # 相对 i=14 放量 2.5 倍 / 2.5x vs i=14
                     pct = 3.0
 
             c = round(prev_c * (1 + pct / 100.0), 2)
@@ -101,6 +109,7 @@ def _build_multi_event_bars() -> tuple[pl.DataFrame, pl.DataFrame]:
 
 
 def test_interval_screen_and_multi_signal_kline_for_existing_strategies(tmp_path):
+    """测试内置策略的区间扫描、单日向后兼容及多信号 K 线标记功能 / Test interval screen, single-day compatibility, and multi-signal K-line for built-in strategies."""
     repo = MarketRepository(tmp_path / "data")
     bars, stocks = _build_multi_event_bars()
     repo.upsert_stocks(stocks)
@@ -111,7 +120,7 @@ def test_interval_screen_and_multi_signal_kline_for_existing_strategies(tmp_path
     d_end = days[-1].isoformat()
 
     screener = ScreeningService(repo)
-    # 1. Interval screen scoped to 600001.SH captures BOTH historical triggers
+    # 1. 限定 600001.SH 的区间扫描应捕获全部两次历史触发 / 1. Interval screen scoped to 600001.SH captures BOTH historical triggers
     interval_res = screener.run_screen(
         strategy_id="volume_surge",
         start_date=d_start,
@@ -126,7 +135,7 @@ def test_interval_screen_and_multi_signal_kline_for_existing_strategies(tmp_path
     assert days[11].isoformat() in hit_dates
     assert days[22].isoformat() in hit_dates
 
-    # 2. Single-day mode remains exact for backward compatibility
+    # 2. 单日模式保持精确匹配以向后兼容 / 2. Single-day mode remains exact for backward compatibility
     single_res = screener.run_screen(
         strategy_id="volume_surge",
         target_date=days[11].isoformat(),
@@ -134,7 +143,7 @@ def test_interval_screen_and_multi_signal_kline_for_existing_strategies(tmp_path
     assert single_res.hit_count == 1
     assert single_res.hits[0].trade_date == days[11].isoformat()
 
-    # 3. inspect_stock_signals_kline returns ALL signals in the K-line interval for both strategies
+    # 3. inspect_stock_signals_kline 返回两个策略在 K 线区间内的全部信号 / 3. inspect_stock_signals_kline returns ALL signals in the K-line interval for both strategies
     ev = SignalEvaluator(repo)
     kline_vs = ev.inspect_stock_signals_kline(
         symbol="600001.SH",
@@ -162,11 +171,16 @@ def test_interval_screen_and_multi_signal_kline_for_existing_strategies(tmp_path
 
 
 def test_new_registered_strategy_automatically_supports_interval_and_kline(tmp_path):
+    """测试新注册的自定义策略自动支持区间扫描、评估与多信号 K 线 / Test newly registered strategy automatically supports interval screen, evaluation, and signals K-line."""
     class _DummyParams(BaseModel):
+        """测试用虚拟策略参数模型 / Dummy parameter model for interval strategy test."""
+
         min_pct: float = Field(default=3.5, description="最小涨幅")
 
     @register_strategy
     class _DummyStrategy(BaseStrategy):
+        """测试用动态注册策略 / Dummy registered strategy for interval & K-line support verification."""
+
         strategy_id = "_test_dummy_interval"
         display_name = "测试自定义策略"
         description = "验证任意新策略自动具备区间异动标记"
@@ -179,6 +193,7 @@ def test_new_registered_strategy_automatically_supports_interval_and_kline(tmp_p
             params: _DummyParams,
             universe: UniverseConfig,
         ) -> pl.DataFrame:
+            """按最小涨幅阈值扫描信号 / Scan signals matching minimum pct_chg threshold."""
             df = apply_universe_filter(attach_stock_meta(bars_df, stocks_df), universe)
             return evaluate_anchor_followup(
                 df=df,
@@ -225,6 +240,7 @@ def test_new_registered_strategy_automatically_supports_interval_and_kline(tmp_p
 
 
 def test_api_interval_screen_symbol_eval_and_signals_kline(tmp_path):
+    """测试区间选股、单股评估与多信号 K 线 REST API 及 UI 标记元素 / Test REST API endpoints and UI markers for interval screen, symbol eval, and signals K-line."""
     project_root = Path(__file__).resolve().parent.parent
     shutil.copytree(project_root / "configs", tmp_path / "configs")
 
@@ -238,7 +254,7 @@ def test_api_interval_screen_symbol_eval_and_signals_kline(tmp_path):
     end_d = dates[0]
     start_d = dates[min(80, len(dates) - 1)]
 
-    # Interval screen over 80 trading days on a seed symbol
+    # 对演示标的执行 80 个交易日的区间扫描 / Interval screen over 80 trading days on a seed symbol
     scr = client.post(
         "/api/screen",
         json={
@@ -255,7 +271,7 @@ def test_api_interval_screen_symbol_eval_and_signals_kline(tmp_path):
     assert scr_json["hit_count"] >= 1
     assert all(h["symbol"] == "999001.SH" for h in scr_json["hits"])
 
-    # Symbol-filtered evaluate
+    # 按股票代码过滤的信号评估 / Symbol-filtered evaluate
     ev = client.post(
         "/api/evaluate",
         json={
@@ -268,7 +284,7 @@ def test_api_interval_screen_symbol_eval_and_signals_kline(tmp_path):
     assert ev_json["total_signals"] >= 1
     assert all(s["symbol"] == "999001.SH" for s in ev_json["recent_signals"])
 
-    # Multi-signal K-line inspection endpoint
+    # 多信号 K 线检查接口 / Multi-signal K-line inspection endpoint
     kl = client.post(
         "/api/stocks/999001.SH/signals-kline",
         json={

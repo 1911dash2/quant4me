@@ -1,3 +1,5 @@
+"""多数据源复合回退链提供器，支持提供器注入与优先级配置 / Composite multi-source fallback provider supporting provider injection and priority configuration."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -14,12 +16,13 @@ DEFAULT_BAR_PRIORITY: tuple[str, ...] = ("eastmoney", "sina", "tencent")
 
 
 def _format_exc(exc: Exception) -> str:
+    """格式化异常类型与消息文本 / Format exception type and message text."""
     msg = str(exc).strip()
     return f"{type(exc).__name__}: {msg}" if msg else type(exc).__name__
 
 
 class CompositeProvider(DataProvider):
-    """Multi-source fallback chain supporting provider injection and configurable priority."""
+    """多数据源回退链提供器，支持提供器注入与可配置优先级 / Multi-source fallback chain supporting provider injection and configurable priority."""
 
     name = "composite"
 
@@ -30,6 +33,7 @@ class CompositeProvider(DataProvider):
         stock_list_providers: list[DataProvider] | None = None,
         quotes_meta_provider: DataProvider | None = None,
     ) -> None:
+        """初始化复合数据提供器及各子提供器优先级 / Initialize composite provider and priority order for sub-providers."""
         if providers is None:
             self.eastmoney = EastmoneyProvider()
             self.sina = SinaProvider()
@@ -72,6 +76,7 @@ class CompositeProvider(DataProvider):
         )
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """按优先级依次尝试获取股票列表，首个非空结果即返回 / Try stock list providers in priority order, returning the first non-empty DataFrame."""
         errors: list[str] = []
         for provider in self.stock_list_providers:
             try:
@@ -83,6 +88,7 @@ class CompositeProvider(DataProvider):
         raise RuntimeError(f"All stock list providers failed: {'; '.join(errors)}")
 
     async def fetch_quotes_meta(self, symbols: list[str]) -> pl.DataFrame:
+        """按优先级依次尝试获取批量行情元数据 / Try quote metadata providers in priority order."""
         if not symbols:
             return pl.DataFrame()
         errors: list[str] = []
@@ -103,6 +109,7 @@ class CompositeProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """按优先级回退获取个股日线行情 / Fetch daily bars with priority fallback."""
         df, _ = await self.fetch_daily_bars_with_source(symbol, start_date, end_date)
         return df
 
@@ -112,6 +119,7 @@ class CompositeProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> tuple[pl.DataFrame, str]:
+        """按优先级回退获取个股日线行情并返回命中的数据源名称 / Fetch daily bars with priority fallback and return the hit source name."""
         errors: list[str] = []
         long_range = (end_date - start_date).days > 60
         best_fallback: tuple[pl.DataFrame, str] | None = None

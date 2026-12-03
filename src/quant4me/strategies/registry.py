@@ -1,3 +1,5 @@
+"""策略自动发现、注册表管理与 DuckDB 参数预设持久化模块 / Strategy auto-discovery, registry management, and DuckDB preset persistence."""
+
 from __future__ import annotations
 
 import importlib
@@ -19,6 +21,7 @@ _BUILTIN_IDS: set[str] = set()
 
 
 def _discover_strategies() -> None:
+    """扫描并导入内置策略包下的所有策略模块 / Scan and import all built-in strategy modules."""
     global _DISCOVERED
     if _DISCOVERED:
         return
@@ -32,12 +35,13 @@ def _discover_strategies() -> None:
 
 
 def register_strategy(cls: type[BaseStrategy]) -> type[BaseStrategy]:
+    """装饰器：将策略类注册到全局策略注册表 / Decorator to register a strategy class in the global registry."""
     _REGISTRY[cls.strategy_id] = cls
     return cls
 
 
 def register_ephemeral_strategy(strategy_id: str, cls: type[BaseStrategy]) -> None:
-    """Register an internal draft strategy (e.g. _lab_draft) for K-line inspection without listing it."""
+    """注册临时草稿策略（如 _lab_draft）用于 K 线预览而不公开展示 / Register an internal draft strategy (e.g. _lab_draft) for K-line inspection without listing it."""
     _REGISTRY[strategy_id] = cls
 
 
@@ -46,7 +50,7 @@ def refresh_strategies(
     include_lab: bool = False,
     extra_builtin_dir: Path | None = None,
 ) -> None:
-    """Re-scan builtin strategies and optionally load/unload external lab or extra promoted strategies."""
+    """重新扫描内置策略，并按需加载或卸载外部实验策略及晋升策略 / Re-scan builtin strategies and optionally load/unload external lab or extra promoted strategies."""
     global _DISCOVERED
     for sid in list(_EXTERNAL_LAB_IDS) + list(_CUSTOM_PROMOTED_IDS):
         _REGISTRY.pop(sid, None)
@@ -106,6 +110,7 @@ def refresh_strategies(
 
 
 def get_strategy_cls(strategy_id: str) -> type[BaseStrategy]:
+    """根据 strategy_id 获取已注册的策略类 / Retrieve a registered strategy class by strategy_id."""
     _discover_strategies()
     if strategy_id not in _REGISTRY:
         raise KeyError(f"Unknown strategy: {strategy_id}")
@@ -113,6 +118,7 @@ def get_strategy_cls(strategy_id: str) -> type[BaseStrategy]:
 
 
 def list_strategies() -> list[dict[str, Any]]:
+    """列出所有公开已注册策略的元信息与参数 Schema / List metadata and parameter schemas for all public registered strategies."""
     _discover_strategies()
     result = []
     for sid, cls in _REGISTRY.items():
@@ -132,7 +138,7 @@ def list_strategies() -> list[dict[str, Any]]:
 
 
 def ensure_builtin_presets(repo: MarketRepository) -> None:
-    """Seed one default DuckDB preset per registered strategy if missing."""
+    """若缺失则为每个已注册策略在 DuckDB 中初始化默认预设 / Seed one default DuckDB preset per registered strategy if missing."""
     _discover_strategies()
     existing_names = {p["preset_name"] for p in repo.list_strategy_presets()}
     default_universe = UniverseConfig().model_dump()
@@ -151,6 +157,7 @@ def ensure_builtin_presets(repo: MarketRepository) -> None:
 
 
 def _format_preset(row: dict[str, Any]) -> dict[str, Any]:
+    """为预设记录附加 is_builtin 标识 / Attach the is_builtin flag to a preset record."""
     return {
         **row,
         "is_builtin": row["preset_name"] in _REGISTRY,
@@ -158,10 +165,12 @@ def _format_preset(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def load_presets(repo: MarketRepository) -> list[dict[str, Any]]:
+    """加载并排序所有策略参数预设（内置默认预设优先）/ Load and sort all strategy parameter presets (built-ins first)."""
     ensure_builtin_presets(repo)
     rows = [_format_preset(r) for r in repo.list_strategy_presets()]
 
     def _sort_key(item: dict[str, Any]) -> tuple[int, str]:
+        """预设排序键：volume_surge 最前，其次其余内置，最后自定义 / Sort key: volume_surge first, then built-ins, then custom presets."""
         pname = item["preset_name"]
         if pname == "volume_surge":
             return (0, pname)
@@ -174,6 +183,7 @@ def load_presets(repo: MarketRepository) -> list[dict[str, Any]]:
 
 
 def load_preset(repo: MarketRepository, preset_name: str) -> dict[str, Any]:
+    """按名称加载单个策略参数预设 / Load a single strategy preset by name."""
     ensure_builtin_presets(repo)
     row = repo.get_strategy_preset(preset_name)
     if row is None:
@@ -186,6 +196,7 @@ def save_preset(
     preset_name: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
+    """校验并保存策略参数预设到 DuckDB / Validate and save a strategy preset into DuckDB."""
     clean_name = preset_name.strip()
     if not clean_name:
         raise ValueError("Preset name cannot be empty")
@@ -218,6 +229,7 @@ def save_preset(
 
 
 def delete_preset(repo: MarketRepository, preset_name: str) -> None:
+    """删除自定义策略预设（内置默认预设受保护不可删除）/ Delete a custom strategy preset (built-in defaults are protected)."""
     _discover_strategies()
     if preset_name in _REGISTRY:
         raise ValueError(f"内置默认预设 '{preset_name}' 不可删除，可直接修改参数后保存")

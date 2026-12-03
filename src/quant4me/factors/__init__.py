@@ -1,3 +1,5 @@
+"""因子引擎与各类量化因子统一导出包 / Unified export package for factor engine and quantitative factors."""
+
 from quant4me.factors.candlestick import with_candlestick_factors, with_limit_board_cols
 from quant4me.factors.engine import ALL_FACTOR_GROUPS, OHLCV_FACTOR_GROUPS, FactorEngine
 from quant4me.factors.price import amplitude_pct_expr, with_price_ma

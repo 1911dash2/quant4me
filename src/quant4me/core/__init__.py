@@ -1,3 +1,5 @@
+"""核心领域模型、重采样与技术指标包 / Core domain models, resampling, and technical indicators package."""
+
 from quant4me.core.models import (
     ALL_BOARDS,
     BOARD_LABELS,

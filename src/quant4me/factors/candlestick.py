@@ -1,3 +1,5 @@
+"""K线形态、实体影线几何特征与A股涨跌停/炸板结构因子模块 / K-line geometry, candlestick patterns, and A-share limit-board structure factor module."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -6,6 +8,7 @@ from quant4me.factors.technical import ensure_qfq_price_cols
 
 
 def _limit_rate_expr(df: pl.DataFrame) -> pl.Expr:
+    """按板块与ST标识返回涨跌幅限制比例表达式 / Return daily price limit rate expression by board and ST status."""
     is_st_col = pl.col("is_st").fill_null(False) if "is_st" in df.columns else pl.lit(False)
     board_col = pl.col("board").fill_null("other") if "board" in df.columns else pl.lit("other")
     return (
@@ -20,6 +23,7 @@ def _limit_rate_expr(df: pl.DataFrame) -> pl.Expr:
 
 
 def _limit_thresh_pct_expr(df: pl.DataFrame) -> pl.Expr:
+    """返回基于涨跌幅百分比的涨跌停近似判定阈值表达式 / Return approximate percentage threshold expression for limit-up/down detection."""
     is_st_col = pl.col("is_st").fill_null(False) if "is_st" in df.columns else pl.lit(False)
     board_col = pl.col("board").fill_null("other") if "board" in df.columns else pl.lit("other")
     return (
@@ -34,7 +38,7 @@ def _limit_thresh_pct_expr(df: pl.DataFrame) -> pl.Expr:
 
 
 def with_limit_board_cols(df: pl.DataFrame) -> pl.DataFrame:
-    """Add A-share exact tick limit-up/down, fried-board, and limit-up streak columns using raw prices."""
+    """基于原始价格计算并添加A股精确tick涨跌停、炸板与连板天数序列 / Add A-share exact tick limit-up/down, fried-board, and limit-up streak columns using raw prices."""
     if df.is_empty():
         return df.with_columns(
             [
@@ -98,7 +102,7 @@ def with_limit_board_cols(df: pl.DataFrame) -> pl.DataFrame:
 
 
 def with_candlestick_factors(df: pl.DataFrame, adjust_prices: bool = True) -> pl.DataFrame:
-    """Attach K-line candle geometry, classical patterns, and A-share limit/breakout structure."""
+    """附加K线实体/影线几何特征、经典K线形态与A股涨跌停/突破结构因子 / Attach K-line candle geometry, classical patterns, and A-share limit/breakout structure."""
     if df.is_empty():
         return df
 

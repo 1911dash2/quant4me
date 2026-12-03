@@ -1,3 +1,5 @@
+"""大宗商品 CSV 文件导入解析器，支持长表与万得/百川宽表格式 / Commodity CSV importer supporting long-format and Wind/Baichuan wide-format files."""
+
 from __future__ import annotations
 
 import csv
@@ -18,6 +20,7 @@ _FUT_COL_ALIASES = {"ref_futures_price", "futures", "futures_price", "期货价"
 
 
 def _decode_bytes(raw_bytes: bytes, encoding: str | None = None) -> str:
+    """按指定编码或常见中文编码顺序解码原始字节流 / Decode raw bytes using explicit encoding or common Chinese encodings."""
     if encoding:
         return raw_bytes.decode(encoding)
     for enc in ("utf-8-sig", "utf-8", "gb18030", "gbk"):
@@ -29,6 +32,7 @@ def _decode_bytes(raw_bytes: bytes, encoding: str | None = None) -> str:
 
 
 def _parse_date(raw: str) -> dt.date | None:
+    """解析多种常见日期字符串为 date 对象 / Parse various date string formats into a date object."""
     s = (raw or "").strip()
     if not s:
         return None
@@ -49,6 +53,7 @@ def _parse_date(raw: str) -> dt.date | None:
 
 
 def _parse_float(raw: Any) -> float | None:
+    """清洗千分位与单位后解析为浮点数，无效值返回 None / Parse numeric string into float after stripping commas and units, or None."""
     if raw is None:
         return None
     s = str(raw).replace(",", "").replace("元/吨", "").strip()
@@ -62,10 +67,11 @@ def _parse_float(raw: Any) -> float | None:
 
 
 class CsvCommodityImporter:
-    """Parse long-format or Wind/Baichuan multi-column wide-format commodity CSV files."""
+    """解析长表或万得/百川多列宽表格式的大宗商品 CSV 文件 / Parse long-format or Wind/Baichuan multi-column wide-format commodity CSV files."""
 
     @staticmethod
     def _build_lookup(meta_df: pl.DataFrame) -> dict[str, str]:
+        """根据大宗商品元数据构建名称/代码到标准符号的映射表 / Build name/code-to-symbol lookup dictionary from commodity metadata."""
         lookup: dict[str, str] = {}
         if meta_df.is_empty():
             return lookup
@@ -85,6 +91,7 @@ class CsvCommodityImporter:
 
     @classmethod
     def _resolve_symbol(cls, raw_key: str, lookup: dict[str, str]) -> str:
+        """将原始品种名称或代码解析为标准大宗商品符号 / Resolve raw commodity name or code into a normalized commodity symbol."""
         k = (raw_key or "").strip()
         if not k:
             raise ValueError("Missing commodity symbol")
@@ -112,14 +119,14 @@ class CsvCommodityImporter:
         encoding: str | None = None,
         source: str = "csv_import",
     ) -> tuple[pl.DataFrame, list[dict[str, str]]]:
-        """Return (bars_df, discovered_new_meta_rows)."""
+        """解析 CSV 字节流并返回 (行情 DataFrame, 新发现的品种元数据列表) / Return (bars_df, discovered_new_meta_rows)."""
         text = _decode_bytes(raw_bytes, encoding=encoding)
         reader = csv.reader(io.StringIO(text))
         all_rows = [row for row in reader if any(cell.strip() for cell in row)]
         if len(all_rows) < 2:
             return pl.DataFrame(), []
 
-        # Find header row (first row containing a recognizable date header or >=2 columns)
+        # 查找表头行（前 5 行中首个包含可识别日期列名的行） / Find header row (first row containing a recognizable date header or >=2 columns)
         header_idx = 0
         for idx, row in enumerate(all_rows[:5]):
             norm_cells = {c.strip().lower() for c in row if c.strip()}
@@ -158,6 +165,7 @@ class CsvCommodityImporter:
         discovered_meta: dict[str, dict[str, str]] = {}
 
         def _register_meta(sym: str, raw_label: str) -> None:
+            """为未收录的导入品种登记默认元数据 / Register default metadata for a newly discovered imported commodity symbol."""
             if sym not in known_symbols and sym not in discovered_meta:
                 code = sym.split(".")[1] if "." in sym else sym
                 discovered_meta[sym] = {
@@ -173,7 +181,7 @@ class CsvCommodityImporter:
                     "sunsirs_code": "",
                 }
 
-        # Mode A: Long format (has explicit price column)
+        # 模式 A：长表格式（包含显式价格列） / Mode A: Long format (has explicit price column)
         if price_col_idx is not None:
             for row in data_rows:
                 if len(row) <= max(date_col_idx, price_col_idx):
@@ -224,7 +232,7 @@ class CsvCommodityImporter:
                     }
                 )
         else:
-            # Mode B: Wide format (Date col + multiple commodity columns)
+            # 模式 B：宽表格式（日期列 + 多列品种价格） / Mode B: Wide format (Date col + multiple commodity columns)
             value_cols = [
                 (i, h)
                 for i, h in enumerate(headers)
@@ -306,6 +314,7 @@ class CsvCommodityImporter:
         default_symbol: str | None = None,
         encoding: str | None = None,
     ) -> tuple[pl.DataFrame, list[dict[str, str]]]:
+        """从本地路径读取并解析大宗商品 CSV 文件 / Read and parse a commodity CSV file from disk."""
         path = Path(file_path)
         return cls.parse_csv_bytes(
             path.read_bytes(),

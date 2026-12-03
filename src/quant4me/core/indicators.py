@@ -1,3 +1,5 @@
+"""Polars 向量化技术指标计算模块（MACD/KDJ/RSI/BOLL） / Vectorized Polars technical indicator calculations (MACD/KDJ/RSI/BOLL)."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -13,7 +15,7 @@ def with_macd_cols(
     dea_col: str = "macd_dea",
     hist_col: str = "macd_hist",
 ) -> pl.DataFrame:
-    """Compute MACD DIF, DEA, and HIST per symbol using standard EMA spans."""
+    """按标的使用标准 EMA 周期计算 MACD（DIF、DEA 与 HIST） / Compute MACD DIF, DEA, and HIST per symbol using standard EMA spans."""
     if df.is_empty():
         return df.with_columns(
             [
@@ -48,7 +50,7 @@ def with_kdj_cols(
     d_col: str = "kdj_d",
     j_col: str = "kdj_j",
 ) -> pl.DataFrame:
-    """Compute KDJ (K, D, J) per symbol."""
+    """按标的分组计算 KDJ（K、D、J）指标 / Compute KDJ (K, D, J) per symbol."""
     if df.is_empty():
         return df.with_columns(
             [
@@ -84,7 +86,7 @@ def with_rsi_col(
     price_col: str = "close",
     out_col: str | None = None,
 ) -> pl.DataFrame:
-    """Compute Wilder-smoothed RSI per symbol."""
+    """按标的分组计算 Wilder 平滑 RSI 指标 / Compute Wilder-smoothed RSI per symbol."""
     target = out_col or f"rsi_{window}"
     if df.is_empty():
         return df.with_columns(pl.lit(None).cast(pl.Float64).alias(target))
@@ -127,7 +129,7 @@ def with_boll_cols(
     low_col: str = "boll_lower",
     width_col: str = "boll_width",
 ) -> pl.DataFrame:
-    """Compute Bollinger Bands (mid, upper, lower, bandwidth %) per symbol."""
+    """按标的分组计算布林带（中轨、上轨、下轨及带宽百分比） / Compute Bollinger Bands (mid, upper, lower, bandwidth %) per symbol."""
     if df.is_empty():
         return df.with_columns(
             [
@@ -158,7 +160,7 @@ def with_boll_cols(
 
 
 def with_kline_chart_indicators(df: pl.DataFrame) -> pl.DataFrame:
-    """Compute MA5/10/20/60, BOLL(20,2), MACD(12,26,9), RSI(6,14), and KDJ(9,3,3) for K-line UI."""
+    """为 K 线图前端计算 MA5/10/20/60、BOLL(20,2)、MACD(12,26,9)、RSI(6,14) 与 KDJ(9,3,3) / Compute MA5/10/20/60, BOLL(20,2), MACD(12,26,9), RSI(6,14), and KDJ(9,3,3) for K-line UI."""
     if df.is_empty():
         return df
     out = df.sort(["symbol", "trade_date"]).with_columns(

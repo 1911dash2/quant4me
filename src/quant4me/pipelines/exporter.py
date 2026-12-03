@@ -1,3 +1,10 @@
+"""
+选股结果导出工具模块 / Screening result export utilities.
+
+支持导出带 UTF-8 BOM 的 CSV 文件与通达信/同花顺自选股 TXT 文件 /
+Supports exporting UTF-8 with BOM CSV files and Tongdaxin/Tonghuashun block TXT files.
+"""
+
 from __future__ import annotations
 
 import csv
@@ -7,7 +14,7 @@ from quant4me.core.models import BOARD_LABELS, SignalHit
 
 
 def export_csv(hits: list[SignalHit]) -> bytes:
-    """Export hits to UTF-8 with BOM CSV so Windows Excel renders Chinese headers cleanly."""
+    """将命中信号导出为带 BOM 的 UTF-8 CSV 字节流以便 Windows Excel 正常显示中文表头 / Export hits to UTF-8 with BOM CSV so Windows Excel renders Chinese headers cleanly."""
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(
@@ -57,7 +64,7 @@ def export_csv(hits: list[SignalHit]) -> bytes:
 
 
 def export_tdx_txt(hits: list[SignalHit]) -> bytes:
-    """Export bare 6-digit codes one per line for Tongdaxin / Tonghuashun block import."""
+    """每行导出一个 6 位纯股票代码用于通达信/同花顺板块导入 / Export bare 6-digit codes one per line for Tongdaxin / Tonghuashun block import."""
     seen: set[str] = set()
     lines: list[str] = []
     for h in hits:

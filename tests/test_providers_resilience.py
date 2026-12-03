@@ -1,3 +1,10 @@
+"""
+行情数据源网络韧性与分页解析测试 / Tests for DataProvider network resilience, proxy handling, and pagination.
+
+验证超时异常格式化、HTTPS 代理保留、东方财富分页拉取及新浪股数转手单位换算 /
+Verifies blank timeout formatting, HTTPS proxy preservation, Eastmoney pagination, and Sina share-to-lot conversion.
+"""
+
 from __future__ import annotations
 
 import asyncio
@@ -15,18 +22,23 @@ from quant4me.providers.sina import SinaProvider
 
 
 class _TimeoutStockListProvider(DataProvider):
+    """模拟抛出无消息 TimeoutError 的测试数据源 / Mock provider raising blank TimeoutError for error-formatting tests."""
+
     name = "baostock"
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """抛出异步超时异常 / Raise asyncio.TimeoutError."""
         raise asyncio.TimeoutError()
 
     async def fetch_daily_bars(
         self, symbol: str, start_date: dt.date, end_date: dt.date
     ) -> pl.DataFrame:
+        """抛出异步超时异常 / Raise asyncio.TimeoutError."""
         raise asyncio.TimeoutError()
 
 
 def test_composite_formats_blank_exception_type():
+    """测试 CompositeProvider 在捕获无文本异常时仍能输出异常类名 / Test CompositeProvider formats exception class name when message is blank."""
     comp = CompositeProvider(
         providers=[_TimeoutStockListProvider()],
         provider_priority=["baostock"],
@@ -36,10 +48,11 @@ def test_composite_formats_blank_exception_type():
 
 
 def test_create_ipv4_client_respects_https_proxy(monkeypatch):
+    """测试 create_ipv4_client 在存在 HTTPS_PROXY 环境变量时保留代理路由 / Test create_ipv4_client preserves proxy routing when HTTPS_PROXY is set."""
     monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:8888")
     client = create_ipv4_client(timeout=5.0)
     try:
-        # When proxy env is present, httpx does not replace proxy routing with plain local_address transport
+        # 存在代理环境变量时，httpx 保留代理挂载而不替换为纯 local_address 传输层 / When proxy env is present, httpx does not replace proxy routing with plain local_address transport
         assert isinstance(client, httpx.AsyncClient)
         assert getattr(client, "_mounts", None) is not None
         assert len(client._mounts) > 0
@@ -48,7 +61,9 @@ def test_create_ipv4_client_respects_https_proxy(monkeypatch):
 
 
 def test_eastmoney_fetch_stock_list_paginates_across_100_row_pages(monkeypatch):
+    """测试东方财富股票列表按每页 100 条自动翻页拉取全量清单 / Test EastmoneyProvider paginates across 100-row pages to fetch full stock list."""
     def _handler(request: httpx.Request) -> httpx.Response:
+        """模拟东方财富分页接口响应 / Mock Eastmoney paginated stock list response."""
         pn = int(request.url.params["pn"])
         start_code = 600000 + (pn - 1) * 100
         count = 100 if pn == 1 else 25
@@ -72,7 +87,9 @@ def test_eastmoney_fetch_stock_list_paginates_across_100_row_pages(monkeypatch):
 
 
 def test_sina_fetch_stock_list_and_daily_bars(monkeypatch):
+    """测试新浪股票清单拉取及日线成交量由股转换为手 / Test SinaProvider stock list fetching and daily bar volume share-to-lot conversion."""
     def _handler(request: httpx.Request) -> httpx.Response:
+        """模拟新浪行情列表与 K 线 HTTP 响应 / Mock Sina stock list and K-line HTTP responses."""
         url_str = str(request.url)
         if "getHQNodeStockCount" in url_str:
             node = request.url.params.get("node")
@@ -140,6 +157,6 @@ def test_sina_fetch_stock_list_and_daily_bars(monkeypatch):
         provider.fetch_daily_bars("000001.SZ", dt.date(2026, 11, 25), dt.date(2026, 12, 1))
     )
     assert bars_df.height == 2
-    # 500,000 shares == 5,000 lots (手)
+    # 500,000 股 == 5,000 手 / 500,000 shares == 5,000 lots (手)
     assert bars_df["volume"].to_list() == [2500.0, 5000.0]
     assert bars_df["pct_chg"].to_list()[-1] == pytest.approx(5.0, abs=0.01)

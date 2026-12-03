@@ -1,3 +1,5 @@
+"""quant4me 命令行入口（数据同步、选股、评估、快照、大宗商品雷达与 Web 服务） / quant4me CLI entrypoint (data sync, screening, evaluation, snapshots, commodity radar, and web server)."""
+
 from __future__ import annotations
 
 import argparse
@@ -32,6 +34,7 @@ from quant4me.strategy_lab.store import LabStrategyStore
 
 
 def _build_services(project_root: Path | None = None):
+    """初始化项目根目录、全局配置与本地行情仓库 / Initialize project root, application settings, and local market repository."""
     root = project_root or get_project_root()
     settings = load_settings(root)
     repo = MarketRepository(resolve_data_dir(settings, root))
@@ -39,6 +42,7 @@ def _build_services(project_root: Path | None = None):
 
 
 def main(argv: list[str] | None = None, project_root: Path | None = None) -> None:
+    """解析 CLI 子命令并执行对应量化业务流程 / Parse CLI subcommands and execute the corresponding quantitative workflows."""
     parser = argparse.ArgumentParser(prog="quant4me", description="A股盘后选股与监控框架")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -416,6 +420,7 @@ def main(argv: list[str] | None = None, project_root: Path | None = None) -> Non
 
 
 def _resolve_reload_options(project_root: Path | None = None) -> tuple[list[str], list[str]]:
+    """解析开发热重载监听目录与文件通配符 / Resolve hot-reload watch directories and filename patterns."""
     root = project_root or get_project_root()
     candidates = [root / "src" / "quant4me", root / "configs"]
     reload_dirs = [str(p) for p in candidates if p.exists()]
@@ -429,6 +434,7 @@ def _serve_dual_stack(
     reload: bool = False,
     project_root: Path | None = None,
 ) -> None:
+    """启动支持 IPv4/IPv6 双栈监听的 Uvicorn Web 服务 / Start Uvicorn web server with dual-stack IPv4/IPv6 socket binding."""
     reload_dirs, reload_includes = _resolve_reload_options(project_root)
 
     if host not in ("dual", "::", "0.0.0.0", ""):

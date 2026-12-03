@@ -1,3 +1,5 @@
+"""统一多类别量化因子编排引擎（OHLCV与可选PIT上下文）/ Unified multi-category factor orchestrator over OHLCV bars and optional PIT context."""
+
 from __future__ import annotations
 
 from typing import Sequence
@@ -29,10 +31,11 @@ ALL_FACTOR_GROUPS: tuple[str, ...] = (
 
 
 class FactorEngine:
-    """Unified multi-category factor orchestrator over OHLCV bars and optional PIT context."""
+    """统一多类别量化因子编排引擎 / Unified multi-category factor orchestrator over OHLCV bars and optional PIT context."""
 
     @staticmethod
     def factor_groups_catalog() -> dict[str, list[str]]:
+        """返回各因子分组及其包含的因子列名目录 / Return catalog mapping each factor group to its output column names."""
         return {
             "technical": [
                 "qfq_open",
@@ -142,7 +145,7 @@ class FactorEngine:
         adjust_prices: bool = True,
         exclude_suspended: bool = True,
     ) -> pl.DataFrame:
-        """Compute requested factor groups on OHLCV bars in strict dependency order."""
+        """按严格依赖顺序在OHLCV行情上计算指定因子分组 / Compute requested factor groups on OHLCV bars in strict dependency order."""
         if bars_df.is_empty():
             return bars_df
 
@@ -227,7 +230,7 @@ class FactorEngine:
         adjust_prices: bool = True,
         exclude_suspended: bool = True,
     ) -> pl.DataFrame:
-        """Compute the full OHLCV (and optional valuation/commodity) factor feature matrix."""
+        """计算全量OHLCV因子矩阵（含可选估值与大宗商品因子）/ Compute the full OHLCV (and optional valuation/commodity) factor feature matrix."""
         groups: tuple[str, ...] = ALL_FACTOR_GROUPS if (include_context and context is not None) else OHLCV_FACTOR_GROUPS
         return cls.compute(
             bars_df=bars_df,

@@ -1,3 +1,5 @@
+"""生意社（100ppi）化工现货参考报价抓取与 HTML 解析提供器 / SunSirs (100ppi) chemical spot quote fetcher and HTML table parser."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -21,9 +23,10 @@ _HEADERS = {
 
 
 class _TableParser(HTMLParser):
-    """Minimal stdlib HTML table extractor for SunSirs price history pages."""
+    """基于标准库的极简 HTML 表格提取器，用于解析生意社历史报价页 / Minimal stdlib HTML table extractor for SunSirs price history pages."""
 
     def __init__(self) -> None:
+        """初始化表格解析状态 / Initialize HTML table parser state."""
         super().__init__()
         self._in_tr = False
         self._in_cell = False
@@ -32,6 +35,7 @@ class _TableParser(HTMLParser):
         self.rows: list[list[str]] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        """处理表格行与单元格起始标签 / Handle table row and cell start tags."""
         t = tag.lower()
         if t == "tr":
             self._in_tr = True
@@ -41,6 +45,7 @@ class _TableParser(HTMLParser):
             self._current_cell = []
 
     def handle_endtag(self, tag: str) -> None:
+        """处理表格行与单元格结束标签并收集行数据 / Handle table row and cell end tags and collect row cells."""
         t = tag.lower()
         if t in {"td", "th"} and self._in_cell:
             self._in_cell = False
@@ -51,6 +56,7 @@ class _TableParser(HTMLParser):
                 self.rows.append(self._current_row)
 
     def handle_data(self, data: str) -> None:
+        """收集单元格内部文本内容 / Collect text content inside table cells."""
         if self._in_cell:
             self._current_cell.append(data)
 
@@ -61,7 +67,7 @@ def parse_sunsirs_html(
     start_date: dt.date,
     end_date: dt.date,
 ) -> pl.DataFrame:
-    """Extract (trade_date, price) rows from SunSirs HTML tables."""
+    """从生意社 HTML 表格中提取 (交易日期, 价格) 行并构建标准化 DataFrame / Extract (trade_date, price) rows from SunSirs HTML tables."""
     parser = _TableParser()
     parser.feed(html_text)
     rows: list[dict[str, Any]] = []
@@ -136,11 +142,12 @@ def parse_sunsirs_html(
 
 
 class SunsirsCommodityProvider(CommodityProvider):
-    """Fetch recent chemical spot reference quotes from 100ppi (SunSirs) via pure httpx."""
+    """通过纯 httpx 从生意社（100ppi）抓取近期化工现货参考报价 / Fetch recent chemical spot reference quotes from 100ppi (SunSirs) via pure httpx."""
 
     name = "sunsirs"
 
     def __init__(self, timeout: float = 8.0) -> None:
+        """初始化生意社提供器与请求超时 / Initialize SunSirs provider with HTTP timeout."""
         self.timeout = timeout
 
     async def fetch_commodity_bars(
@@ -149,6 +156,7 @@ class SunsirsCommodityProvider(CommodityProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """抓取并解析指定化工品种的生意社现货报价历史 / Fetch and parse SunSirs spot quote history for a commodity."""
         if not meta.sunsirs_code:
             return pl.DataFrame()
         url = f"https://www.100ppi.com/price/plist-{meta.sunsirs_code}-1.html"

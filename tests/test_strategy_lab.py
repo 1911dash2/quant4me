@@ -1,3 +1,10 @@
+"""
+策略实验室全流程测试 / End-to-end tests for Strategy Lab.
+
+验证技术与估值因子无未来函数泄露、独立策略代码生成、OpenAI/Anthropic/本地规则适配器及密钥隐私、热重载过滤、按需自动同步、双轨回测与策略晋升 /
+Verifies zero-lookahead factors, standalone codegen, LLM/local adapters & key privacy, reload options, auto-sync, dual backtesting, and promotion.
+"""
+
 from __future__ import annotations
 
 import ast
@@ -38,6 +45,7 @@ from quant4me.strategy_lab.llm import generate_strategy_from_prompt
 
 
 def _setup_isolated_root(tmp_path: Path) -> Path:
+    """在临时目录构建隔离的项目根目录与配置 / Set up an isolated project root directory with configs for testing."""
     import yaml
 
     project_root = Path(__file__).resolve().parent.parent
@@ -53,6 +61,7 @@ def _setup_isolated_root(tmp_path: Path) -> Path:
 
 
 def test_technical_and_valuation_factors_no_future_leak():
+    """测试技术因子与估值 as-of 拼接不存在未来函数泄露 / Test technical indicators and valuation as-of join have zero future leak."""
     dates = [dt.date(2026, 1, 1) + dt.timedelta(days=i) for i in range(40)]
     df = pl.DataFrame(
         {
@@ -85,7 +94,7 @@ def test_technical_and_valuation_factors_no_future_leak():
     assert m_c in df.columns and u_c in df.columns and l_c in df.columns and w_c in df.columns
     assert float(df[rsi_c].tail(1)[0]) > 50.0
 
-    # Valuation backward join_asof must never match future valuation rows
+    # 估值向后 join_asof 绝不能匹配到未来交易日的估值行 / Valuation backward join_asof must never match future valuation rows
     val_df = pl.DataFrame(
         {
             "symbol": ["000001.SZ", "000001.SZ"],
@@ -106,6 +115,7 @@ def test_technical_and_valuation_factors_no_future_leak():
 
 
 def test_codegen_standalone_zero_lab_dependency_and_no_negative_shift():
+    """测试生成的独立策略 Python 代码不依赖 strategy_lab 且无负偏移 / Test generated standalone strategy Python code has zero strategy_lab dependency and no negative shift."""
     dsl = StrategyDSL(
         strategy_id="low_pe_ma_surge",
         display_name="低PE放量站上20日线",
@@ -149,6 +159,7 @@ def test_codegen_standalone_zero_lab_dependency_and_no_negative_shift():
 
 
 def test_llm_adapters_openai_anthropic_and_key_privacy(tmp_path: Path, monkeypatch):
+    """测试 OpenAI/Anthropic 适配器请求头鉴权、两阶段解析及 API 密钥不泄露至前端 / Test OpenAI/Anthropic adapters, two-stage parsing, and API key privacy."""
     root = _setup_isolated_root(tmp_path)
     cfg_path = root / "configs" / "llm.yaml"
 
@@ -185,6 +196,7 @@ def test_llm_adapters_openai_anthropic_and_key_privacy(tmp_path: Path, monkeypat
     oa_calls = [0]
 
     def oa_handler(request: httpx.Request) -> httpx.Response:
+        """模拟 OpenAI 兼容接口响应 / Mock OpenAI-compatible HTTP response."""
         assert request.headers.get("Authorization") == "Bearer sk-secret-test-key"
         oa_calls[0] += 1
         content = stage1_json if oa_calls[0] == 1 else sample_dsl_json
@@ -204,6 +216,7 @@ def test_llm_adapters_openai_anthropic_and_key_privacy(tmp_path: Path, monkeypat
     ant_calls = [0]
 
     def ant_handler(request: httpx.Request) -> httpx.Response:
+        """模拟 Anthropic Messages 接口响应 / Mock Anthropic Messages HTTP response."""
         assert request.headers.get("x-api-key") == "sk-ant-secret-test"
         ant_calls[0] += 1
         content = stage1_json if ant_calls[0] == 1 else sample_dsl_json
@@ -220,7 +233,7 @@ def test_llm_adapters_openai_anthropic_and_key_privacy(tmp_path: Path, monkeypat
     assert res_ant.dsl is not None
     assert res_ant.dsl.display_name == "LLM均线金叉"
 
-    # API must never leak env secrets to frontend
+    # API 接口绝不可将环境变量中的密钥泄露给前端 / API must never leak env secrets to frontend
     client = TestClient(create_app(project_root=root))
     prov_resp = client.get("/api/lab/providers")
     assert prov_resp.status_code == 200
@@ -229,6 +242,7 @@ def test_llm_adapters_openai_anthropic_and_key_privacy(tmp_path: Path, monkeypat
 
 
 def test_local_rule_adapter_handles_recent_days_red_close_and_t_minus_offset():
+    """测试本地规则适配器正确解析近 N 日窗口、收红及 T-1 放量倍数 / Test LocalRuleAdapter parses recent-N-days, red close, and T-1 volume ratio offset."""
     res = asyncio.run(
         generate_strategy_from_prompt(
             prompt="最近 5 天涨停破板且收盘红，且T-1 日放量 2 倍+",
@@ -247,6 +261,7 @@ def test_local_rule_adapter_handles_recent_days_red_close_and_t_minus_offset():
 
 
 def test_serve_reload_options_watch_only_code_and_configs(tmp_path: Path):
+    """测试 uvicorn 热重载仅监听源码与配置目录而不监听数据或实验室目录 / Test serve reload options watch only src and configs directories."""
     from quant4me.cli import _resolve_reload_options
 
     root = _setup_isolated_root(tmp_path)
@@ -260,6 +275,7 @@ def test_serve_reload_options_watch_only_code_and_configs(tmp_path: Path):
 
 
 def test_lab_end_to_end_data_check_autosync_backtest_save_promote_and_cli(tmp_path: Path):
+    """测试策略实验室生成、不支持项剔除、按需同步、双轨回测、保存、晋升与 CLI 全链路 / Test Strategy Lab end-to-end flow: generate, data check, auto-sync, dual backtest, save, promote, and CLI."""
     root = _setup_isolated_root(tmp_path)
     try:
         client = TestClient(create_app(project_root=root, provider=SeedDataProvider()))
@@ -441,5 +457,5 @@ def test_lab_end_to_end_data_check_autosync_backtest_save_promote_and_cli(tmp_pa
         cli_main(["lab", "promote", "cli_ma_turn"], project_root=root)
         assert (root / "src" / "quant4me" / "strategies" / "cli_ma_turn.py").exists()
     finally:
-        # Reset module-level strategy registry so subsequent tests see clean project strategies
+        # 退出时重置模块级策略注册表以免影响后续测试 / Reset module-level strategy registry so subsequent tests see clean project strategies
         refresh_strategies(lab_dir=None, include_lab=False, extra_builtin_dir=None)

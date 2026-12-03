@@ -1,3 +1,10 @@
+"""
+倍量突破策略与 DuckDB 预设读写测试 / Tests for VolumeSurgeStrategy and DuckDB preset persistence.
+
+验证周末/停牌交易日对齐、OR/AND 组合模式及预设增删改查 /
+Verifies weekend/suspension trading-day alignment, OR/AND rule modes, and DuckDB preset roundtrip/delete.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -16,6 +23,7 @@ from quant4me.strategies.volume_surge import (
 
 
 def _make_bars_for_symbol(symbol: str, rows: list[tuple[dt.date, float, float, bool]]) -> pl.DataFrame:
+    """为单只股票构造测试日线 DataFrame / Build a synthetic daily bars DataFrame for a single symbol."""
     return pl.DataFrame(
         [
             {
@@ -39,6 +47,7 @@ def _make_bars_for_symbol(symbol: str, rows: list[tuple[dt.date, float, float, b
 
 
 def _make_stocks(symbols: list[str]) -> pl.DataFrame:
+    """构造测试股票元数据表 / Build a synthetic stocks metadata DataFrame."""
     return pl.DataFrame(
         [
             {
@@ -55,7 +64,8 @@ def _make_stocks(symbols: list[str]) -> pl.DataFrame:
 
 
 def test_volume_surge_t1_2x_and_t2_3x_with_weekend_holiday_alignment():
-    # Friday 2026-11-20 (T) -> Monday 2026-11-23 (T+1) -> Tuesday 2026-11-24 (T+2)
+    """测试 T+1 2 倍与 T+2 3 倍放量规则在周末及停牌日跳过对齐下的准确性 / Test T+1 2x and T+2 3x volume surge rules with weekend and suspension alignment."""
+    # 周五 2026-11-20 (T) -> 周一 2026-11-23 (T+1) -> 周二 2026-11-24 (T+2) / Friday 2026-11-20 (T) -> Monday 2026-11-23 (T+1) -> Tuesday 2026-11-24 (T+2)
     bars_a = _make_bars_for_symbol(
         "600001.SH",
         [
@@ -106,6 +116,7 @@ def test_volume_surge_t1_2x_and_t2_3x_with_weekend_holiday_alignment():
 
 
 def test_volume_surge_and_mode_requires_both_rules():
+    """测试 AND 组合模式要求所有启用放量规则同时满足 / Test AND combine mode requires all enabled surge rules to match simultaneously."""
     bars = _make_bars_for_symbol(
         "000001.SZ",
         [
@@ -129,6 +140,7 @@ def test_volume_surge_and_mode_requires_both_rules():
 
 
 def test_duckdb_preset_roundtrip_and_delete(tmp_path):
+    """测试 DuckDB 策略预设的保存、读取、删除及内置预设保护 / Test DuckDB preset save, load, delete, and built-in preset protection."""
     repo = MarketRepository(tmp_path / "data")
     presets = load_presets(repo)
     preset_map = {p["preset_name"]: p for p in presets}

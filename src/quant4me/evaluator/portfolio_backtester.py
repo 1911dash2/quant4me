@@ -1,3 +1,5 @@
+"""A 股组合回测引擎（T+1 开盘买入、涨跌停/停牌校验、手续费与基准对比） / A-share portfolio backtester (T+1 open entry, limit/suspend checks, fees, and benchmark comparison)."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -26,6 +28,7 @@ from quant4me.strategies.registry import get_strategy_cls
 
 
 def _board_limit_pct(board: str, is_st: bool) -> float:
+    """返回对应板块与 ST 状态的涨跌停判定阈值（百分比） / Return the daily price-limit threshold (%) for a board and ST status."""
     if is_st:
         return 4.85
     if board in {"chinext", "star"}:
@@ -37,6 +40,8 @@ def _board_limit_pct(board: str, is_st: bool) -> float:
 
 @dataclass
 class _OpenPosition:
+    """回测持仓跟踪状态 / Internal open position state tracked during backtest."""
+
     symbol: str
     code: str
     name: str
@@ -52,9 +57,10 @@ class _OpenPosition:
 
 
 class PortfolioBacktester:
-    """Next-day-open portfolio simulator with fees, slippage, stop-loss/take-profit, and benchmark comparison."""
+    """次日开盘买入组合回测模拟器（含手续费、滑点、止盈止损与基准对比） / Next-day-open portfolio simulator with fees, slippage, stop-loss/take-profit, and benchmark comparison."""
 
     def __init__(self, repo: MarketRepository) -> None:
+        """初始化组合回测器 / Initialize the portfolio backtester."""
         self.repo = repo
 
     def run(
@@ -68,6 +74,7 @@ class PortfolioBacktester:
         symbols: list[str] | None = None,
         strategy_cls: type[BaseStrategy] | None = None,
     ) -> BacktestResponse:
+        """执行指定策略在区间内的组合回测并返回净值曲线与交易明细 / Run portfolio backtest for a strategy over the date range and return equity curve and trades."""
         t0 = time.perf_counter()
         cfg = config or BacktestConfig()
         eff_cls = strategy_cls or get_strategy_cls(strategy_id)
@@ -112,7 +119,7 @@ class PortfolioBacktester:
                 & (pl.col("trade_date") <= pl.lit(eff_end))
             )
 
-        # Compute QFQ daily prices for accurate split/dividend-free trade PnL
+        # 计算前复权日线价格，确保除权除息不干扰买卖盈亏统计 / Compute QFQ daily prices for accurate split/dividend-free trade PnL
         qfq_bars = resample_stock_bars_df(bars_df, period="day", adjust="qfq").filter(
             (pl.col("trade_date") >= pl.lit(eff_start))
             & (pl.col("trade_date") <= pl.lit(eff_end))
@@ -132,7 +139,7 @@ class PortfolioBacktester:
                     bool(r["is_st"]),
                 )
 
-        # Build fast daily lookup: trade_date -> {symbol -> row}
+        # 构建按交易日索引的快速行情查找表 / Build fast daily lookup: trade_date -> {symbol -> row}
         bars_by_date: dict[dt.date, dict[str, dict[str, Any]]] = {}
         trading_dates_set: set[dt.date] = set()
         for r in qfq_bars.iter_rows(named=True):
@@ -141,7 +148,7 @@ class PortfolioBacktester:
             bars_by_date.setdefault(td, {})[r["symbol"]] = r
         trading_dates = sorted(trading_dates_set)
 
-        # Group signals by signal trade_date, prioritized by composite score then amount descending
+        # 按信号日分组，并按综合评分与成交额降序排列候选标的 / Group signals by signal trade_date, prioritized by composite score then amount descending
         signals_by_date: dict[dt.date, list[dict[str, Any]]] = {}
         if not signals_df.is_empty():
             for r in signals_df.sort(
@@ -149,7 +156,7 @@ class PortfolioBacktester:
             ).iter_rows(named=True):
                 signals_by_date.setdefault(r["trade_date"], []).append(r)
 
-        # Load benchmark index aligned to trading dates
+        # 加载与交易日历对齐的基准指数行情 / Load benchmark index aligned to trading dates
         bench_df = self.repo.load_index_bars(
             symbol=cfg.benchmark_symbol,
             start_date=eff_start,
@@ -175,7 +182,7 @@ class PortfolioBacktester:
         for day_idx, td in enumerate(trading_dates):
             day_bars = bars_by_date.get(td, {})
 
-            # 1. Morning Entry on T+1 open for yesterday's signals
+            # 1. T+1 日早盘开盘买入昨日触发的信号 / 1. Morning Entry on T+1 open for yesterday's signals
             if pending_signals and len(positions) < cfg.max_positions:
                 open_slots = cfg.max_positions - len(positions)
                 for sig in pending_signals:
@@ -199,7 +206,7 @@ class PortfolioBacktester:
                         ),
                     )
                     limit_pct = _board_limit_pct(board, is_st)
-                    # Skip one-word limit-up at open
+                    # 跳过开盘一字涨停无法买入的标的 / Skip one-word limit-up at open
                     if (
                         abs(float(bar["high"]) - float(bar["low"])) < 1e-6
                         and float(bar["pct_chg"]) >= limit_pct
@@ -214,7 +221,7 @@ class PortfolioBacktester:
 
                     buy_price = raw_open * (1.0 + cfg.slippage_rate)
                     slot_budget = cash / open_slots
-                    # Account for commission inside slot_budget
+                    # 将买入手续费计入单槽位预算 / Account for commission inside slot_budget
                     eff_unit_cost = buy_price * (1.0 + cfg.commission_rate)
                     shares = slot_budget / eff_unit_cost if eff_unit_cost > 0 else 0.0
                     if shares <= 0:
@@ -241,14 +248,14 @@ class PortfolioBacktester:
                         last_price=float(bar["close"]),
                     )
 
-            # 2. Evaluate exits for positions entered before today
+            # 2. 评估今日之前建仓持仓的平仓条件 / 2. Evaluate exits for positions entered before today
             to_close: list[tuple[str, float, str]] = []
             for sym, pos in positions.items():
                 bar = day_bars.get(sym)
                 if bar is not None and not bar["is_suspended"] and float(bar["volume"] or 0.0) > 0:
                     pos.last_price = float(bar["close"])
                 if pos.entry_date == td:
-                    # T+1 rule: cannot sell on same day of entry
+                    # A 股 T+1 制度：买入当日不可卖出 / T+1 rule: cannot sell on same day of entry
                     pos.hold_days = 1
                     continue
 
@@ -258,7 +265,7 @@ class PortfolioBacktester:
 
                 pos.hold_days += 1
                 limit_pct = _board_limit_pct(pos.board, pos.is_st)
-                # Cannot sell on one-word limit-down lock
+                # 一字跌停封死无法卖出 / Cannot sell on one-word limit-down lock
                 if (
                     abs(float(bar["high"]) - float(bar["low"])) < 1e-6
                     and float(bar["pct_chg"]) <= -limit_pct
@@ -328,7 +335,7 @@ class PortfolioBacktester:
                     )
                 )
 
-            # Force-close any leftover positions on final trading day if suspended/missing earlier
+            # 末个交易日强制平仓所有剩余持仓（含前期停牌/缺数标的） / Force-close any leftover positions on final trading day if suspended/missing earlier
             if day_idx == len(trading_dates) - 1 and positions:
                 for sym in list(positions.keys()):
                     pos = positions.pop(sym)
@@ -356,7 +363,7 @@ class PortfolioBacktester:
                         )
                     )
 
-            # 3. EOD Mark-to-Market
+            # 3. 收盘按市值逐日盯市 / 3. EOD Mark-to-Market
             holdings_val = sum(pos.shares * pos.last_price for pos in positions.values())
             equity = cash + holdings_val
             nav = equity / float(cfg.initial_capital)
@@ -386,10 +393,10 @@ class PortfolioBacktester:
                 )
             )
 
-            # Signals triggered at today's EOD become tomorrow's morning candidates
+            # 当日收盘触发的信号作为次日早盘候选 / Signals triggered at today's EOD become tomorrow's morning candidates
             pending_signals = signals_by_date.get(td, [])
 
-        # Metrics calculation
+        # 计算回测绩效指标 / Metrics calculation
         final_nav = equity_curve[-1].strategy_nav if equity_curve else 1.0
         total_ret_pct = (final_nav - 1.0) * 100.0
         n_days = max(1, len(equity_curve))
@@ -464,6 +471,7 @@ class PortfolioBacktester:
         cfg: BacktestConfig,
         t0: float,
     ) -> BacktestResponse:
+        """构造无行情数据时的空回测响应 / Build an empty BacktestResponse when no market bars are available."""
         return BacktestResponse(
             strategy_id=strategy_id,
             strategy_name=strategy_name,

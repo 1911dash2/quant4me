@@ -1,3 +1,5 @@
+"""行情与数据提供器模块导出 / Market and data provider module exports."""
+
 from quant4me.providers.baostock_provider import BaoStockProvider
 from quant4me.providers.base import DataProvider
 from quant4me.providers.composite import CompositeProvider

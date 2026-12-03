@@ -1,3 +1,5 @@
+"""自然语言选股需求解析与 StrategyDSL 生成器（支持本地规则引擎及 OpenAI/Anthropic 大模型）/ Natural-language stock selection parser and StrategyDSL generator supporting local rule engine and OpenAI/Anthropic LLMs."""
+
 from __future__ import annotations
 
 import json
@@ -22,6 +24,8 @@ from quant4me.strategy_lab.dsl import (
 
 
 class LLMProviderConfig(BaseModel):
+    """大模型或本地规则提供方内部配置 / Internal configuration for an LLM or local rule provider."""
+
     id: str
     name: str
     protocol: Literal["local_rule", "openai", "anthropic"]
@@ -33,6 +37,8 @@ class LLMProviderConfig(BaseModel):
 
 
 class LLMProviderPublicInfo(BaseModel):
+    """暴露给前端的模型提供方公开信息（不含敏感 Key）/ Public LLM provider metadata exposed to the UI (excludes secret keys)."""
+
     id: str
     name: str
     protocol: str
@@ -44,6 +50,8 @@ class LLMProviderPublicInfo(BaseModel):
 
 
 class UnsupportedRequirement(BaseModel):
+    """当前数据域暂不支持的自然语言条件项及替代数据源建议 / Unsupported natural-language requirement item with suggested external data source."""
+
     field: str
     label: str
     matched_text: str = ""
@@ -51,6 +59,8 @@ class UnsupportedRequirement(BaseModel):
 
 
 class RequirementAnalysis(BaseModel):
+    """第一阶段自然语言需求分析结果 / Stage-1 natural-language requirement analysis result."""
+
     required_domains: list[str] = Field(default_factory=lambda: ["bars"])
     estimated_lookback_days: int = Field(default=30, ge=1, le=500)
     unsupported_items: list[UnsupportedRequirement] = Field(default_factory=list)
@@ -58,6 +68,8 @@ class RequirementAnalysis(BaseModel):
 
 
 class GenerationResult(BaseModel):
+    """自然语言生成 StrategyDSL 的完整返回结果 / Complete result returned from natural-language StrategyDSL generation."""
+
     provider_id: str
     provider_name: str
     prompt: str
@@ -66,6 +78,7 @@ class GenerationResult(BaseModel):
 
 
 def load_llm_providers(config_path: Path | None = None) -> list[LLMProviderConfig]:
+    """从 YAML 配置文件加载模型提供方列表，缺失时回退至内置规则引擎 / Load LLM provider configs from YAML, falling back to local_rule when missing."""
     if config_path is None or not config_path.exists():
         return [
             LLMProviderConfig(
@@ -84,6 +97,7 @@ def load_llm_providers(config_path: Path | None = None) -> list[LLMProviderConfi
 
 
 def list_llm_providers(config_path: Path | None = None) -> list[LLMProviderPublicInfo]:
+    """列出所有模型提供方及其环境变量 Key 配置状态 / List all LLM providers along with their API key configuration status."""
     configs = load_llm_providers(config_path)
     out: list[LLMProviderPublicInfo] = []
     for cfg in configs:
@@ -107,6 +121,7 @@ def list_llm_providers(config_path: Path | None = None) -> list[LLMProviderPubli
 
 
 def _extract_json_block(text: str) -> dict[str, Any]:
+    """从大模型返回的 Markdown 或纯文本中提取并解析 JSON 对象 / Extract and parse a JSON object from LLM Markdown or plain-text output."""
     s = (text or "").strip()
     fence = re.search(r"```(?:json)?\s*(\{.*\})\s*```", s, flags=re.DOTALL)
     if fence:
@@ -120,6 +135,7 @@ def _extract_json_block(text: str) -> dict[str, Any]:
 
 
 def _scan_unsupported_clauses(prompt: str) -> tuple[list[UnsupportedRequirement], str]:
+    """扫描并剥离财务、资金流、题材等当前不支持的子句，返回剔除后的文本 / Scan and strip unsupported clauses (financials, fund flow, concepts), returning cleaned prompt."""
     clauses = [c.strip() for c in re.split(r"[，,。；;\n]+", prompt) if c.strip()]
     found: list[UnsupportedRequirement] = []
     seen_fields: set[str] = set()
@@ -154,6 +170,7 @@ def _scan_unsupported_clauses(prompt: str) -> tuple[list[UnsupportedRequirement]
 
 
 def _build_catalog_prompt_summary() -> str:
+    """构建注入 Stage-2 系统提示词的可用指标目录摘要 / Build the supported indicator catalog summary injected into the Stage-2 system prompt."""
     lines = []
     for k, meta in INDICATOR_CATALOG.items():
         lines.append(
@@ -211,9 +228,10 @@ _STAGE2_SYSTEM_PROMPT = f"""你是 Quant4Mine A股量化策略 DSL 生成器（�
 
 
 class LocalRuleAdapter:
-    """Zero-key deterministic Chinese prompt -> StrategyDSL parser."""
+    """免 Key 确定性中文选股句式解析器（自然语言 -> StrategyDSL）/ Zero-key deterministic Chinese prompt -> StrategyDSL parser."""
 
     def analyze(self, prompt: str, ignore_unsupported: bool = False) -> RequirementAnalysis:
+        """分析中文提示词所需的数据域、回溯天数及不支持条件 / Analyze required domains, lookback days, and unsupported clauses for a Chinese prompt."""
         unsupported, cleaned = _scan_unsupported_clauses(prompt)
         eff_prompt = cleaned if (ignore_unsupported and cleaned) else prompt
         domains = {"bars"}
@@ -234,6 +252,7 @@ class LocalRuleAdapter:
         )
 
     def _parse_universe(self, text: str) -> UniverseConfig:
+        """从自然语言描述中提取板块范围、ST 剔除与上市天数约束 / Extract board filters, ST exclusion, and min listed days into UniverseConfig."""
         boards = list(ALL_BOARDS)
         if any(k in text for k in ("只看创业板", "仅创业板")):
             boards = ["chinext"]
@@ -266,6 +285,7 @@ class LocalRuleAdapter:
         )
 
     def _parse_clause(self, clause: str, idx: int) -> list[LeafCondition]:
+        """将单条中文条件子句解析为一个或多个 LeafCondition / Parse a single Chinese condition clause into one or more LeafCondition objects."""
         c = clause.strip()
         low = c.lower()
         leaves: list[LeafCondition] = []
@@ -287,6 +307,7 @@ class LocalRuleAdapter:
             s: int = streak,
             w: int = within,
         ) -> LeafCondition:
+            """构造带自增 ID 与时间窗口参数的 LeafCondition / Build a LeafCondition with auto-incremented ID and temporal parameters."""
             return LeafCondition(
                 id=f"c{idx}_{len(leaves) + 1}",
                 label=label,
@@ -297,13 +318,13 @@ class LocalRuleAdapter:
                 within_days=w,
             )
 
-        # 1. Pure universe clauses produce no leaf conditions
+        # 1. 纯股票池过滤子句不生成指标叶子条件 / Pure universe clauses produce no leaf conditions
         if re.search(r"^(剔除|排除|只看|仅|非)\s*(\*?st|创业板|科创板|北交所|主板|次新)", low) and not any(
             k in low for k in ("均线", "ma", "放量", "量比", "市盈率", "pe", "pb", "市值", "涨", "跌", "macd", "kdj", "rsi", "布林")
         ):
             return []
 
-        # 2. Moving average cross: 5日均线上穿10日均线 / MA5金叉MA10
+        # 2. 均线金叉/死叉：5日均线上穿10日均线 / Moving average cross: 5日均线上穿10日均线 / MA5金叉MA10
         m_cross = re.search(
             r"(?:ma|ema)?\s*(\d+)\s*[日天]?(?:均线)?\s*(上穿|金叉|下穿|死叉)\s*(?:ma|ema)?\s*(\d+)\s*[日天]?(?:均线)?",
             low,
@@ -466,6 +487,7 @@ class LocalRuleAdapter:
 
         # 6. 涨停 / 跌停 / 炸板 / 连板 / K线形态
         def _extract_num(text: str, default: float) -> float:
+            """从子句中提取数值常量（忽略 N 日/天 字样）/ Extract a numeric threshold from text while ignoring 'N日/天' patterns."""
             cleaned = re.sub(r"\d+\s*[日天]", "", text)
             m = re.search(r"(-?\d+(?:\.\d+)?)", cleaned)
             return float(m.group(1)) if m else default
@@ -825,6 +847,7 @@ class LocalRuleAdapter:
         return leaves
 
     def synthesize_dsl(self, prompt: str, strategy_id: str = "lab_draft") -> StrategyDSL:
+        """将完整中文选股描述合成为结构化 StrategyDSL / Synthesize a complete Chinese stock selection prompt into a structured StrategyDSL."""
         universe = self._parse_universe(prompt)
         or_parts = [p.strip() for p in re.split(r"或者|或(?=\s*[^，,]*)", prompt) if p.strip()]
         if len(or_parts) <= 1:
@@ -891,6 +914,7 @@ async def _call_openai_chat(
     user_prompt: str,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> str:
+    """异步调用 OpenAI 兼容 Chat Completions 接口 / Call an OpenAI-compatible Chat Completions endpoint asynchronously."""
     api_key = os.environ.get(cfg.api_key_env, "").strip() if cfg.api_key_env else "ollama"
     if cfg.requires_key and not api_key:
         raise RuntimeError(f"未检测到环境变量 {cfg.api_key_env}，请先配置 API Key 或切换为「内置规则解析引擎」")
@@ -919,6 +943,7 @@ async def _call_anthropic_messages(
     user_prompt: str,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> str:
+    """异步调用 Anthropic Messages 接口 / Call an Anthropic Messages API endpoint asynchronously."""
     api_key = os.environ.get(cfg.api_key_env, "").strip()
     if cfg.requires_key and not api_key:
         raise RuntimeError(f"未检测到环境变量 {cfg.api_key_env}，请先配置 API Key 或切换为「内置规则解析引擎」")
@@ -950,6 +975,7 @@ async def generate_strategy_from_prompt(
     ignore_unsupported: bool = False,
     transport: httpx.AsyncBaseTransport | None = None,
 ) -> GenerationResult:
+    """两阶段自然语言选股策略生成入口（需求与不支持检查 -> DSL 合成）/ Two-stage natural-language strategy generator (requirement analysis -> DSL synthesis)."""
     clean_prompt = (prompt or "").strip()
     if not clean_prompt:
         raise ValueError("请输入选股策略的自然语言描述")
@@ -983,7 +1009,7 @@ async def generate_strategy_from_prompt(
 
     caller = _call_openai_chat if cfg.protocol == "openai" else _call_anthropic_messages
 
-    # Stage 1: Requirement & Unsupported Check
+    # 第一阶段：需求与不支持条件检查 / Stage 1: Requirement & Unsupported Check
     stage1_raw = await caller(cfg, _STAGE1_SYSTEM_PROMPT, clean_prompt, transport=transport)
     stage1_obj = _extract_json_block(stage1_raw)
     local_unsup, local_cleaned = _scan_unsupported_clauses(clean_prompt)
@@ -1016,7 +1042,7 @@ async def generate_strategy_from_prompt(
             dsl=None,
         )
 
-    # Stage 2: DSL Generation
+    # 第二阶段：生成 StrategyDSL / Stage 2: DSL Generation
     target_text = eff_cleaned if (ignore_unsupported and eff_cleaned) else clean_prompt
     stage2_raw = await caller(cfg, _STAGE2_SYSTEM_PROMPT, target_text, transport=transport)
     dsl_dict = _extract_json_block(stage2_raw)

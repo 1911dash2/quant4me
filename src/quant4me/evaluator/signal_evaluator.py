@@ -1,3 +1,5 @@
+"""策略历史信号扫描、未来 N 日收益统计与个股 K 线信号检视模块 / Historical signal scanning, forward-return evaluation, and K-line signal inspection module."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -30,9 +32,10 @@ HORIZONS = (1, 3, 5, 10)
 def attach_market_sentiment_getter(
     repo: MarketRepository, context: StrategyContext
 ) -> StrategyContext:
-    """Attach a lazy mtime-cached full-market sentiment loader onto StrategyContext."""
+    """为 StrategyContext 挂载基于文件修改时间缓存的全市场情绪懒加载器 / Attach a lazy mtime-cached full-market sentiment loader onto StrategyContext."""
 
     def _load() -> pl.DataFrame:
+        """按 bars.parquet mtime 缓存或重算全市场每日情绪指标 / Load cached or compute daily market sentiment keyed by bars.parquet mtime."""
         mtime = repo.bars_mtime_ns()
         cached = repo._runtime_cache.get("market_sentiment")
         if cached is not None and cached[0] == mtime:
@@ -51,7 +54,7 @@ def attach_market_sentiment_getter(
 
 
 def _compute_forward_returns(bars_df: pl.DataFrame) -> pl.DataFrame:
-    """Compute forward T+1/3/5/10 percentage returns on active trading bars."""
+    """在有效交易日上计算未来 T+1/3/5/10 持有期百分比收益 / Compute forward T+1/3/5/10 percentage returns on active trading bars."""
     if bars_df.is_empty():
         return pl.DataFrame()
     return (
@@ -73,6 +76,7 @@ def _compute_forward_returns(bars_df: pl.DataFrame) -> pl.DataFrame:
 
 
 def _rows_to_signal_records(df: pl.DataFrame) -> list[HistoricalSignalRecord]:
+    """将 Polars 信号结果行转换为 HistoricalSignalRecord 列表 / Convert Polars signal rows into a list of HistoricalSignalRecord."""
     return [
         HistoricalSignalRecord(
             symbol=r["symbol"],
@@ -103,9 +107,10 @@ def _rows_to_signal_records(df: pl.DataFrame) -> list[HistoricalSignalRecord]:
 
 
 class SignalEvaluator:
-    """Historical signal scanner, forward-return evaluator, and multi-signal K-line inspector."""
+    """历史信号扫描器、未来收益统计评估器与个股多信号 K 线检视器 / Historical signal scanner, forward-return evaluator, and multi-signal K-line inspector."""
 
     def __init__(self, repo: MarketRepository) -> None:
+        """初始化信号评估器 / Initialize the signal evaluator."""
         self.repo = repo
 
     def evaluate(
@@ -120,6 +125,7 @@ class SignalEvaluator:
         period: KlinePeriod | None = None,
         strategy_cls: type[BaseStrategy] | None = None,
     ) -> EvaluateResponse:
+        """在历史区间内运行策略扫描并统计各持有期胜率与收益分布 / Scan historical signals over a date range and compute horizon win-rate and return stats."""
         t0 = time.perf_counter()
         eff_cls = strategy_cls or get_strategy_cls(strategy_id)
         strategy = eff_cls()
@@ -287,7 +293,7 @@ class SignalEvaluator:
         period: KlinePeriod | None = None,
         strategy_cls: type[BaseStrategy] | None = None,
     ) -> dict[str, Any]:
-        """Return K-line bars and ALL strategy signals within the visible date interval."""
+        """返回单只标的在可视日期区间内的 K 线数据及全部命中信号 / Return K-line bars and ALL strategy signals within the visible date interval."""
         norm = normalize_symbol(symbol)
         eff_cls = strategy_cls or get_strategy_cls(strategy_id)
         strategy = eff_cls()

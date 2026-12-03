@@ -1,3 +1,5 @@
+"""东方财富主数据源提供器，支持 A 股全量列表、原始/后复权日线及精确涨跌幅与换手率 / Eastmoney primary provider supporting full A-share list, raw/HFQ bars, and exact pct_chg & turnover."""
+
 from __future__ import annotations
 
 import asyncio
@@ -27,6 +29,7 @@ _HEADERS = {
 
 
 def _parse_em_list_date(raw_val: Any) -> str | None:
+    """将东方财富 YYYYMMDD 上市日期格式解析为 ISO 日期字符串 / Parse Eastmoney YYYYMMDD listing date into ISO date string."""
     s = str(raw_val or "").strip()
     if len(s) == 8 and s.isdigit():
         return f"{s[:4]}-{s[4:6]}-{s[6:8]}"
@@ -34,6 +37,7 @@ def _parse_em_list_date(raw_val: Any) -> str | None:
 
 
 def _extract_diff_items(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """从东方财富分页响应中提取 diff 列表项 / Extract diff item dicts from Eastmoney paginated response."""
     diff = data.get("diff") or []
     if isinstance(diff, dict):
         return [v for v in diff.values() if isinstance(v, dict)]
@@ -48,6 +52,7 @@ async def _get_json_with_retry(
     params: dict[str, Any],
     retries: int = 3,
 ) -> dict[str, Any]:
+    """带重试与退避的异步 GET JSON 请求 / Perform async HTTP GET JSON request with retry backoff."""
     last_exc: Exception | None = None
     for attempt in range(retries):
         try:
@@ -65,14 +70,16 @@ async def _get_json_with_retry(
 
 
 class EastmoneyProvider(DataProvider):
-    """Eastmoney primary provider supporting full A-share list, raw/HFQ bars, exact pct_chg & turnover."""
+    """东方财富主数据源提供器，支持 A 股全量列表、原始/后复权日线及精确涨跌幅与换手率 / Eastmoney primary provider supporting full A-share list, raw/HFQ bars, exact pct_chg & turnover."""
 
     name = "eastmoney"
 
     def __init__(self, timeout: float = 10.0) -> None:
+        """初始化东方财富提供器与请求超时 / Initialize Eastmoney provider with HTTP timeout."""
         self.timeout = timeout
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """分页并发拉取 A 股全量股票列表 / Concurrently fetch full A-share stock list via paginated API."""
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         url = "https://push2.eastmoney.com/api/qt/clist/get"
         page_size = 100
@@ -103,6 +110,7 @@ class EastmoneyProvider(DataProvider):
                 sem = asyncio.Semaphore(6)
 
                 async def _fetch_page(page_no: int) -> list[dict[str, Any]]:
+                    """拉取指定页码的股票列表分片 / Fetch a single page of stock list items."""
                     async with sem:
                         payload = await _get_json_with_retry(
                             client, url, {**base_params, "pn": page_no}
@@ -145,6 +153,7 @@ class EastmoneyProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """拉取个股不复权与后复权日线行情并计算复权因子 / Fetch raw and HFQ daily bars for a symbol and compute adj_factor."""
         norm = normalize_symbol(symbol)
         secid = to_eastmoney_secid(norm)
         url = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
@@ -193,7 +202,7 @@ class EastmoneyProvider(DataProvider):
             c = float(parts[2])
             h = float(parts[3])
             l = float(parts[4])
-            vol = float(parts[5])  # Eastmoney daily kline volume is in lots (手)
+            vol = float(parts[5])  # 东方财富日线成交量单位为手 / Eastmoney daily kline volume is in lots (手)
             amount = float(parts[6])
             pct_chg = float(parts[8])
             chg = float(parts[9])

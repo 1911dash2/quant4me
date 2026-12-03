@@ -1,3 +1,5 @@
+"""StrategyDSL 运行时编译器，将声明式条件树编译为纯向量化 Polars 策略类 / Runtime compiler translating StrategyDSL into a pure vectorized Polars BaseStrategy subclass."""
+
 from __future__ import annotations
 
 from typing import Any, Union
@@ -83,6 +85,7 @@ _SENTIMENT_DIRECT_COLS = {
 
 
 def _indicator_col_key(op: OperandSpec) -> str:
+    """根据指标名称与参数生成唯一 DataFrame 列名 / Generate a deterministic DataFrame column name for an indicator operand."""
     params = op.params or {}
     name = op.name or ""
     if name in {"close", "open", "high", "low", "pct_chg", "volume", "amount", "turnover"}:
@@ -96,6 +99,7 @@ def _indicator_col_key(op: OperandSpec) -> str:
 
 
 def _ensure_indicator_column(df: pl.DataFrame, op: OperandSpec) -> tuple[pl.DataFrame, str]:
+    """确保指定技术/情绪/估值指标列已计算并存在于 DataFrame 中 / Ensure the requested indicator column is computed and present in df."""
     name = op.name or ""
     params = op.params or {}
     col_name = _indicator_col_key(op)
@@ -225,6 +229,7 @@ def _resolve_operand_expr(
     params_values: dict[str, Any],
     const_idx: int,
 ) -> tuple[pl.DataFrame, str]:
+    """解析操作数为 DataFrame 列名（指标列或常量字面量列）/ Resolve an OperandSpec into a DataFrame column name (indicator or constant literal)."""
     if op.kind == "indicator":
         return _ensure_indicator_column(df, op)
     val = params_values[op.param_key] if (op.param_key and op.param_key in params_values) else op.value
@@ -239,6 +244,7 @@ def _evaluate_leaf(
     params_values: dict[str, Any],
     counter: list[int],
 ) -> tuple[pl.DataFrame, str]:
+    """计算单个叶子条件（含比较/交叉及连续/近期时间窗口包装）/ Evaluate a single LeafCondition including comparison/cross and temporal window wrapping."""
     idx = counter[0]
     counter[0] += 1
 
@@ -287,6 +293,7 @@ def _evaluate_group(
     params_values: dict[str, Any],
     counter: list[int],
 ) -> tuple[pl.DataFrame, str | None]:
+    """递归计算逻辑条件组（AND / OR）并返回最终布尔掩码列名 / Recursively evaluate a ConditionGroup (AND / OR) and return the resulting boolean mask column name."""
     if not group.conditions:
         return df, None
     child_cols: list[str] = []
@@ -314,6 +321,7 @@ def _evaluate_group(
 
 
 def build_param_model(dsl: StrategyDSL, class_prefix: str = "LabDraft") -> type[BaseModel]:
+    """根据 DSL 中的可调参数动态构建 Pydantic ParamModel 类 / Dynamically build a Pydantic ParamModel class from tunable constants in the DSL."""
     tunable = dsl.extract_tunable_params()
     fields: dict[str, Any] = {}
     for key, spec in tunable.items():
@@ -330,7 +338,7 @@ def compile_dsl_to_strategy_cls(
     dsl: StrategyDSL,
     strategy_id_override: str | None = None,
 ) -> type[BaseStrategy]:
-    """Compile a StrategyDSL into an in-memory BaseStrategy subclass (pure vectorized Polars)."""
+    """将 StrategyDSL 编译为内存中的 BaseStrategy 子类（纯向量化 Polars 执行）/ Compile a StrategyDSL into an in-memory BaseStrategy subclass (pure vectorized Polars)."""
     eff_sid = strategy_id_override or dsl.strategy_id
     req_domains = dsl.required_domains()
     needs_valuation = "valuation" in req_domains
@@ -340,6 +348,8 @@ def compile_dsl_to_strategy_cls(
     compiled_dsl = dsl.model_copy(deep=True)
 
     class CompiledDSLStrategy(BaseStrategy):
+        """动态编译生成的内存 DSL 策略类 / Dynamically compiled in-memory DSL strategy class."""
+
         strategy_id = eff_sid
         display_name = compiled_dsl.display_name
         description = compiled_dsl.description or compiled_dsl.display_name
@@ -353,6 +363,7 @@ def compile_dsl_to_strategy_cls(
             universe: UniverseConfig,
             context: StrategyContext | None = None,
         ) -> pl.DataFrame:
+            """执行编译后的条件树扫描行情并返回命中信号 / Execute the compiled condition tree against bars_df and return signal hits."""
             if bars_df.is_empty():
                 return bars_df.head(0)
 

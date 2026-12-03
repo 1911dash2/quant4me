@@ -1,3 +1,7 @@
+"""
+信号评估器未来收益与胜率测试 / Tests for SignalEvaluator forward returns and win rate calculation.
+"""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -12,6 +16,7 @@ from quant4me.strategies.volume_surge import VolumeSurgeParams, VolumeSurgeRule
 
 
 def test_signal_evaluator_forward_returns_and_win_rate(tmp_path):
+    """测试信号评估器对 T+1/T+3/T+5/T+10 未来收益率与胜率的统计准确性 / Test SignalEvaluator forward return and win rate accuracy across horizons."""
     repo = MarketRepository(tmp_path / "data")
     stocks = pl.DataFrame(
         [

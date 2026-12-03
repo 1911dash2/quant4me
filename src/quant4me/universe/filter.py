@@ -1,3 +1,5 @@
+"""股票池预过滤与标的基础元数据关联模块 / Stock universe pre-filtering and metadata attachment module."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -8,7 +10,7 @@ from quant4me.core.models import UniverseConfig, extract_code, infer_board
 
 
 def attach_stock_meta(bars_df: pl.DataFrame, stocks_df: pl.DataFrame) -> pl.DataFrame:
-    """Left-join stock metadata onto bars, filling missing metadata via symbol inference."""
+    """将股票基础元数据左连接到行情表，缺失字段通过代码规则自动推断补全 / Left-join stock metadata onto bars, filling missing metadata via symbol inference."""
     if bars_df.is_empty():
         return bars_df
 
@@ -56,7 +58,7 @@ def apply_universe_filter(
     bars_with_meta: pl.DataFrame,
     config: UniverseConfig,
 ) -> pl.DataFrame:
-    """Filter bars according to UniverseConfig (board, ST, min_listed_days)."""
+    """按 UniverseConfig（板块、ST 剔除、最小上市天数）过滤行情数据 / Filter bars according to UniverseConfig (board, ST, min_listed_days)."""
     if bars_with_meta.is_empty():
         return bars_with_meta
 
@@ -86,6 +88,7 @@ def count_candidates_on_date(
     target_date: dt.date,
     exclude_suspended: bool,
 ) -> int:
+    """统计指定交易日内通过股票池过滤的候选标的数 / Count unique candidate symbols passing the universe filter on a target trade date."""
     if filtered_df.is_empty():
         return 0
     day_df = filtered_df.filter(pl.col("trade_date") == pl.lit(target_date))

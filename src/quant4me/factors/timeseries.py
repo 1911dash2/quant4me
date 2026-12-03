@@ -1,3 +1,5 @@
+"""时序动量、回撤、高阶矩、换手率变异与非流动性因子模块 / Time-series momentum, drawdown, higher moments, turnover CV, and illiquidity factor module."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -6,6 +8,7 @@ from quant4me.factors.technical import ensure_qfq_price_cols, ret_n_expr
 
 
 def volatility_n_expr(window: int = 20) -> pl.Expr:
+    """计算N日涨跌幅滚动标准差（波动率）表达式 / Expression for N-day rolling standard deviation of daily returns (volatility)."""
     min_s = max(3, window // 2)
     return (
         pl.col("pct_chg")
@@ -16,6 +19,7 @@ def volatility_n_expr(window: int = 20) -> pl.Expr:
 
 
 def ret_skew_n_expr(window: int = 20) -> pl.Expr:
+    """计算N日收益率滚动偏度表达式 / Expression for N-day rolling skewness of daily returns."""
     min_s = max(5, window // 2)
     return (
         pl.col("pct_chg")
@@ -27,6 +31,7 @@ def ret_skew_n_expr(window: int = 20) -> pl.Expr:
 
 
 def corr_close_vol_n_expr(window: int = 20, price_col: str = "close") -> pl.Expr:
+    """计算N日量价滚动相关系数表达式 / Expression for N-day rolling correlation between price and volume."""
     min_s = max(5, window // 2)
     return (
         pl.rolling_corr(
@@ -41,7 +46,7 @@ def corr_close_vol_n_expr(window: int = 20, price_col: str = "close") -> pl.Expr
 
 
 def with_timeseries_factors(df: pl.DataFrame, adjust_prices: bool = True) -> pl.DataFrame:
-    """Attach multi-horizon momentum, drawdown, higher moments, turnover CV, and Amihud illiquidity."""
+    """附加多周期动量、最大回撤、收益率高阶矩、换手率变异系数与Amihud非流动性指标 / Attach multi-horizon momentum, drawdown, higher moments, turnover CV, and Amihud illiquidity."""
     if df.is_empty():
         return df
 

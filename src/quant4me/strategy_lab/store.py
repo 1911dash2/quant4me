@@ -1,3 +1,5 @@
+"""AI 策略实验室沙盒策略持久化存储与晋升管理模块 / Sandbox strategy persistence and promotion manager for AI Strategy Lab."""
+
 from __future__ import annotations
 
 import ast
@@ -13,15 +15,22 @@ _RESERVED_BUILTIN_IDS = {"volume_surge", "shrink_surge", "chem_cycle_resonance",
 
 
 class LabStrategyStore:
-    """Manages third-party experimental strategies in lab_strategies/ and promotion to strategies/."""
+    """管理 lab_strategies/ 下的实验策略文件，并支持安全晋升至内置 strategies/ 目录 / Manages third-party experimental strategies in lab_strategies/ and promotion to strategies/.
+
+    Attributes:
+        lab_dir: 实验策略存储目录 / Directory for experimental lab strategies.
+        main_strategies_dir: 主策略包目录 / Directory for promoted built-in strategies.
+    """
 
     def __init__(self, lab_dir: Path, main_strategies_dir: Path) -> None:
+        """初始化实验策略存储并确保目录存在 / Initialize the store and ensure lab_dir exists."""
         self.lab_dir = Path(lab_dir)
         self.main_strategies_dir = Path(main_strategies_dir)
         self.lab_dir.mkdir(parents=True, exist_ok=True)
 
     @staticmethod
     def validate_strategy_id(strategy_id: str) -> str:
+        """校验 strategy_id 格式与保留字冲突 / Validate strategy_id format and check against reserved names."""
         sid = (strategy_id or "").strip()
         if not STRATEGY_ID_RE.match(sid):
             raise ValueError("策略 ID 需以小写字母开头，仅含小写字母、数字和下划线 (2~49字符)")
@@ -30,15 +39,19 @@ class LabStrategyStore:
         return sid
 
     def _json_path(self, strategy_id: str) -> Path:
+        """返回实验策略 DSL JSON 文件路径 / Return the DSL JSON file path for a lab strategy."""
         return self.lab_dir / f"{strategy_id}.json"
 
     def _py_path(self, strategy_id: str) -> Path:
+        """返回实验策略生成代码 .py 文件路径 / Return the generated .py file path for a lab strategy."""
         return self.lab_dir / f"{strategy_id}.py"
 
     def _main_py_path(self, strategy_id: str) -> Path:
+        """返回晋升至主策略目录后的 .py 文件路径 / Return the promoted .py path in the main strategies directory."""
         return self.main_strategies_dir / f"{strategy_id}.py"
 
     def save(self, dsl: StrategyDSL, strategy_id: str | None = None) -> dict[str, Any]:
+        """将 StrategyDSL 及其生成的独立 Python 代码保存到沙盒目录 / Persist a StrategyDSL and its rendered standalone Python code to lab_dir."""
         sid = self.validate_strategy_id(strategy_id or dsl.strategy_id)
         saved_dsl = dsl.model_copy(deep=True)
         saved_dsl.strategy_id = sid
@@ -71,6 +84,7 @@ class LabStrategyStore:
         }
 
     def list_all(self) -> list[dict[str, Any]]:
+        """列出沙盒目录下所有有效实验策略元信息（按更新时间倒序）/ List metadata for all valid lab strategies sorted by updated_at descending."""
         if not self.lab_dir.exists():
             return []
         items: list[dict[str, Any]] = []
@@ -97,6 +111,7 @@ class LabStrategyStore:
         return items
 
     def load(self, strategy_id: str) -> dict[str, Any]:
+        """按 strategy_id 加载实验策略 DSL 与 Python 源码 / Load a lab strategy's DSL and Python source by strategy_id."""
         sid = self.validate_strategy_id(strategy_id)
         jp = self._json_path(sid)
         if not jp.exists():
@@ -116,6 +131,7 @@ class LabStrategyStore:
         }
 
     def delete(self, strategy_id: str) -> bool:
+        """删除沙盒目录中的实验策略 JSON 与 .py 文件 / Delete a lab strategy's JSON and .py files from lab_dir."""
         sid = self.validate_strategy_id(strategy_id)
         removed = False
         for p in (self._json_path(sid), self._py_path(sid)):
@@ -127,6 +143,7 @@ class LabStrategyStore:
         return True
 
     def promote(self, strategy_id: str) -> Path:
+        """将实验策略晋升复制到主策略包目录（含语法与零未来函数校验）/ Promote a lab strategy to main_strategies_dir after AST and lookahead checks."""
         sid = self.validate_strategy_id(strategy_id)
         loaded = self.load(sid)
         py_code = loaded["py_code"]

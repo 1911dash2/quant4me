@@ -1,3 +1,5 @@
+"""新浪财经行情数据提供器，支持 A 股全量列表与日线 K 线拉取 / Sina Finance data provider supporting full A-share stock list and daily K-line history."""
+
 from __future__ import annotations
 
 import asyncio
@@ -37,14 +39,16 @@ _SINA_KLINE_FALLBACK = (
 
 
 class SinaProvider(DataProvider):
-    """Sina Finance provider supporting full A-share stock list and daily K-line history."""
+    """新浪财经数据提供器，支持 A 股全量列表与日线 K 线历史 / Sina Finance provider supporting full A-share stock list and daily K-line history."""
 
     name = "sina"
 
     def __init__(self, timeout: float = 10.0) -> None:
+        """初始化新浪财经提供器与请求超时 / Initialize Sina Finance provider with HTTP timeout."""
         self.timeout = timeout
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """分页并发拉取新浪沪深与北交所 A 股列表 / Concurrently fetch A-share stock list from Sina SH/SZ and BSE nodes."""
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         page_size = 100
         rows: list[dict[str, Any]] = []
@@ -54,6 +58,7 @@ class SinaProvider(DataProvider):
             sem = asyncio.Semaphore(8)
 
             async def _fetch_node_page(node: str, page_no: int) -> list[dict[str, Any]]:
+                """拉取指定市场节点的单页股票列表 / Fetch a single page of stock list items for a market node."""
                 async with sem:
                     params = {
                         "page": page_no,
@@ -126,6 +131,7 @@ class SinaProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """拉取个股日线 K 线历史并转换为标准手单位 / Fetch daily K-line history for a symbol and normalize volume to lots."""
         norm = normalize_symbol(symbol)
         sina_sym = to_tencent_code(norm)
         params = {
@@ -162,7 +168,7 @@ class SinaProvider(DataProvider):
             h = float(item["high"])
             l = float(item["low"])
             c = float(item["close"])
-            # Sina volume is in shares (股); convert to lots (手 = 100股)
+            # 新浪成交量单位为股，统一换算为手（100 股）/ Sina volume is in shares (股); convert to lots (手 = 100股)
             vol_lots = round(float(item["volume"]) / 100.0, 2)
             pre_c = prev_close if prev_close is not None else o
             pct_chg = round((c / pre_c - 1.0) * 100.0, 2) if pre_c > 0 else 0.0

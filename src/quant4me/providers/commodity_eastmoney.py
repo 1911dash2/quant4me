@@ -1,3 +1,5 @@
+"""东方财富数据中心现货基差与新浪期货日线数据源提供器 / Commodity provider for Eastmoney Datacenter spot-futures basis with Sina futures fallback."""
+
 from __future__ import annotations
 
 import asyncio
@@ -21,6 +23,7 @@ _HEADERS = {
 
 
 def _to_float(val: Any) -> float | None:
+    """将原始数值安全转换为浮点数，无效值或 NaN 返回 None / Safely convert raw value to float, returning None for invalid values or NaN."""
     if val is None or val == "" or val == "-":
         return None
     try:
@@ -31,6 +34,7 @@ def _to_float(val: Any) -> float | None:
 
 
 def _parse_date(val: Any) -> dt.date | None:
+    """将日期字段解析为 date 对象 / Parse date field into a date object."""
     s = str(val or "").strip()
     if not s:
         return None
@@ -47,6 +51,7 @@ async def _get_json(
     params: dict[str, Any] | None = None,
     retries: int = 2,
 ) -> Any:
+    """带重试与退避的异步 GET JSON 请求，失败时返回 None / Async HTTP GET JSON request with retry backoff, returning None on failure."""
     for attempt in range(retries):
         try:
             resp = await client.get(url, params=params)
@@ -82,7 +87,7 @@ def parse_eastmoney_spot_futures_rows(
     start_date: dt.date,
     end_date: dt.date,
 ) -> pl.DataFrame:
-    """Parse Eastmoney Datacenter RPT_FUTU_FSPRICE records into COMMODITY_BARS_SCHEMA."""
+    """将东方财富数据中心 RPT_FUTU_FSPRICE 记录解析为 COMMODITY_BARS_SCHEMA / Parse Eastmoney Datacenter RPT_FUTU_FSPRICE records into COMMODITY_BARS_SCHEMA."""
     rows: list[dict[str, Any]] = []
     for item in items:
         td = _parse_date(item.get("TRADE_DATE") or item.get("DATE") or item.get("date"))
@@ -147,7 +152,7 @@ def parse_sina_futures_kline_rows(
     start_date: dt.date,
     end_date: dt.date,
 ) -> pl.DataFrame:
-    """Parse Sina InnerFuturesNewService daily K-line JSON (list or dict rows)."""
+    """解析新浪内盘期货日 K 线 JSON（支持列表或字典行） / Parse Sina InnerFuturesNewService daily K-line JSON (list or dict rows)."""
     if not isinstance(payload, list):
         return pl.DataFrame()
     rows: list[dict[str, Any]] = []
@@ -200,11 +205,12 @@ def parse_sina_futures_kline_rows(
 
 
 class EastmoneyCommodityProvider(CommodityProvider):
-    """Fetch long-history spot + futures basis from Eastmoney Datacenter, with Sina futures fallback."""
+    """从东方财富数据中心拉取长历史现货与期现基差，并辅以新浪期货日线回退 / Fetch long-history spot + futures basis from Eastmoney Datacenter, with Sina futures fallback."""
 
     name = "eastmoney_commodity"
 
     def __init__(self, timeout: float = 10.0) -> None:
+        """初始化东方财富大宗商品提供器与请求超时 / Initialize Eastmoney commodity provider with HTTP timeout."""
         self.timeout = timeout
 
     async def _fetch_em_spot_futures(
@@ -214,6 +220,7 @@ class EastmoneyCommodityProvider(CommodityProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """分页拉取东方财富数据中心现货与主力期货基差序列 / Paginate Eastmoney Datacenter spot and main-contract futures basis series."""
         if not meta.em_code:
             return pl.DataFrame()
         url = "https://datacenter-web.eastmoney.com/api/data/v1/get"
@@ -255,6 +262,7 @@ class EastmoneyCommodityProvider(CommodityProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """拉取新浪内盘期货主力日 K 线序列 / Fetch Sina domestic futures main-contract daily K-line series."""
         if not meta.sina_fut:
             return pl.DataFrame()
         url = (
@@ -270,6 +278,7 @@ class EastmoneyCommodityProvider(CommodityProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """合并东方财富现货基差与新浪期货 OHLCV/持仓数据 / Merge Eastmoney spot basis with Sina futures OHLCV and open interest."""
         if not meta.em_code and not meta.sina_fut:
             return pl.DataFrame()
         async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
@@ -281,7 +290,7 @@ class EastmoneyCommodityProvider(CommodityProvider):
         if fut_df.is_empty():
             return spot_df
 
-        # Enrich spot series with OHLCV & futures price from Sina where missing
+        # 用新浪期货的 OHLCV 与期货收盘价补全现货序列缺失字段 / Enrich spot series with OHLCV & futures price from Sina where missing
         fut_sel = fut_df.select(
             [
                 "trade_date",

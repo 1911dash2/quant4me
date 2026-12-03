@@ -1,3 +1,5 @@
+"""多窗口倍量选股策略（支持 T+k 放量规则组合）/ Multi-window volume surge strategy supporting configurable T+k volume ratio rules."""
+
 from __future__ import annotations
 
 from typing import Literal
@@ -14,6 +16,8 @@ from quant4me.universe.filter import apply_universe_filter, attach_stock_meta
 
 
 class VolumeSurgeRule(BaseModel):
+    """单个 T+k 放量观察窗口规则配置 / Single T+k volume surge observation rule specification."""
+
     offset: int = Field(default=1, ge=1, le=20, description="相对基准日T的交易日偏移 (1=T+1, 2=T+2)")
     min_ratio: float = Field(default=2.0, gt=0.0, description="最小放量倍数")
     max_ratio: float | None = Field(default=None, description="可选最大放量倍数上限")
@@ -21,6 +25,8 @@ class VolumeSurgeRule(BaseModel):
 
 
 class VolumeSurgeParams(BaseModel):
+    """多窗口倍量选股策略参数模型 / Parameter model for the multi-window volume surge strategy."""
+
     metric: Literal["volume", "amount", "turnover"] = Field(
         default="volume",
         description="量能对比口径 (volume=原始成交手数, amount=成交额, turnover=换手率)",
@@ -47,6 +53,15 @@ class VolumeSurgeParams(BaseModel):
 
 @register_strategy
 class VolumeSurgeStrategy(BaseStrategy):
+    """多窗口倍量选股策略实现 / Multi-window T+k volume surge strategy.
+
+    Attributes:
+        strategy_id: 策略唯一标识 / Unique strategy identifier.
+        display_name: 策略展示名称 / Display name.
+        description: 策略描述 / Strategy description.
+        ParamModel: 参数校验模型 / Parameter validation model.
+    """
+
     strategy_id = "volume_surge"
     display_name = "多窗口倍量选股 (T+k 放量)"
     description = "支持以任意交易日或特定形态日为锚点 T，检测 T+1 放量2倍或 T+2 放量3倍等多窗口放量信号。"
@@ -59,6 +74,7 @@ class VolumeSurgeStrategy(BaseStrategy):
         params: VolumeSurgeParams,
         universe: UniverseConfig,
     ) -> pl.DataFrame:
+        """按配置的 T+k 放量规则扫描量能突破信号 / Scan volume surge signals matching the configured T+k followup rules."""
         if bars_df.is_empty():
             return bars_df
 

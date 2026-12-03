@@ -1,3 +1,5 @@
+"""缩量企稳锚点与后续倍量突破选股策略 / Shrink-volume anchor and subsequent multi-fold volume surge breakout strategy."""
+
 from __future__ import annotations
 
 from typing import Literal
@@ -15,6 +17,8 @@ from quant4me.universe.filter import apply_universe_filter, attach_stock_meta
 
 
 class ShrinkSurgeParams(BaseModel):
+    """缩量锚点倍量突破策略参数模型 / Parameter model for the shrink-anchor volume surge strategy."""
+
     metric: Literal["volume", "amount", "turnover"] = Field(default="volume", description="量能对比口径")
     anchor_max_vol_to_ma10: float = Field(
         default=0.65, gt=0.0, description="锚点日 T 量能不超过10日均量的倍数"
@@ -34,6 +38,15 @@ class ShrinkSurgeParams(BaseModel):
 
 @register_strategy
 class ShrinkSurgeStrategy(BaseStrategy):
+    """缩量锚点 + 倍量突破策略实现 / Shrink-volume anchor + volume surge breakout strategy.
+
+    Attributes:
+        strategy_id: 策略唯一标识 / Unique strategy identifier.
+        display_name: 策略展示名称 / Display name.
+        description: 策略描述 / Strategy description.
+        ParamModel: 参数校验模型 / Parameter validation model.
+    """
+
     strategy_id = "shrink_surge"
     display_name = "缩量锚点 + 倍量突破"
     description = "先定位极度缩量企稳的基准日 T，再在 T+1~T+N 观察窗口捕捉倍量突破信号。"
@@ -46,6 +59,7 @@ class ShrinkSurgeStrategy(BaseStrategy):
         params: ShrinkSurgeParams,
         universe: UniverseConfig,
     ) -> pl.DataFrame:
+        """定位缩量低振幅锚点并在后续观察窗口检测倍量突破信号 / Locate shrink-volume low-amplitude anchors and detect surge breakouts in the followup window."""
         if bars_df.is_empty():
             return bars_df
 

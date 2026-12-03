@@ -1,3 +1,5 @@
+"""BaoStock 行情与估值数据源提供器，用于历史数据与元数据回退 / BaoStock market & valuation data provider for historical and metadata fallback."""
+
 from __future__ import annotations
 
 import asyncio
@@ -15,12 +17,14 @@ _BS_LOCK = threading.Lock()
 
 
 def _to_bs_code(symbol: str) -> str:
+    """将标准股票代码转换为 BaoStock 格式（如 sh.600000） / Convert normalized symbol to BaoStock format (e.g., sh.600000)."""
     norm = normalize_symbol(symbol)
     code, market = norm.split(".", 1)
     return f"{market.lower()}.{code}"
 
 
 def _fetch_stock_list_sync() -> pl.DataFrame:
+    """同步拉取 BaoStock A 股股票列表 / Synchronously fetch A-share stock list from BaoStock."""
     now_iso = dt.datetime.now().isoformat(timespec="seconds")
     with _BS_LOCK:
         lg = bs.login()
@@ -30,12 +34,12 @@ def _fetch_stock_list_sync() -> pl.DataFrame:
             rows: list[dict[str, Any]] = []
             seen: set[str] = set()
 
-            # Prefer query_stock_basic() which also returns ipoDate and listing status
+            # 优先使用 query_stock_basic()，可同时获取上市日期与状态 / Prefer query_stock_basic() which also returns ipoDate and listing status
             rs_basic = bs.query_stock_basic()
             if rs_basic.error_code == "0":
                 while rs_basic.next():
                     item = rs_basic.get_row_data()
-                    # fields: code, code_name, ipoDate, outDate, type, status
+                    # 字段顺序：代码、名称、上市日期、退市日期、证券类型、上市状态 / fields: code, code_name, ipoDate, outDate, type, status
                     if not item:
                         continue
                     bs_code = str(item[0]).strip()
@@ -68,7 +72,7 @@ def _fetch_stock_list_sync() -> pl.DataFrame:
                 if rows:
                     return pl.DataFrame(rows)
 
-            # Fallback to query_all_stock across recent days
+            # 回退至近 10 天内的 query_all_stock 查询 / Fallback to query_all_stock across recent days
             for delta in range(0, 10):
                 day = (dt.date.today() - dt.timedelta(days=delta)).isoformat()
                 rs = bs.query_all_stock(day=day)
@@ -112,6 +116,7 @@ def _fetch_daily_bars_sync(
     start_date: dt.date,
     end_date: dt.date,
 ) -> pl.DataFrame:
+    """同步拉取单只股票日线行情并计算后复权因子 / Synchronously fetch daily bars and backward adjustment factors for a symbol."""
     norm = normalize_symbol(symbol)
     bs_code = _to_bs_code(norm)
     with _BS_LOCK:
@@ -125,7 +130,7 @@ def _fetch_daily_bars_sync(
                 start_date=start_date.isoformat(),
                 end_date=end_date.isoformat(),
                 frequency="d",
-                adjustflag="3",  # raw unadjusted
+                adjustflag="3",  # 不复权原始行情 / raw unadjusted
             )
             if rs.error_code != "0":
                 return pl.DataFrame()
@@ -140,7 +145,7 @@ def _fetch_daily_bars_sync(
                 l = float(row[3] or 0)
                 c = float(row[4] or 0)
                 pre_c = float(row[5] or o)
-                # BaoStock volume is in shares (股); convert to lots (手 = 100股)
+                # BaoStock 成交量单位为股，统一换算为手（100 股）/ BaoStock volume is in shares (股); convert to lots (手 = 100股)
                 vol_lots = round(float(row[6] or 0) / 100.0, 2)
                 amount = float(row[7] or 0)
                 turn = float(row[8] or 0) if row[8] else 0.0
@@ -219,6 +224,7 @@ _INDEX_NAMES: dict[str, str] = {
 
 
 def _safe_float(val: Any) -> float | None:
+    """安全将任意值转换为浮点数，无效值返回 None / Safely convert value to float, returning None if invalid."""
     if val is None:
         return None
     s = str(val).strip()
@@ -236,6 +242,7 @@ def _fetch_valuation_bars_sync(
     start_date: dt.date,
     end_date: dt.date,
 ) -> pl.DataFrame:
+    """同步拉取个股日频估值指标（PE/PB/PS/PCF 及总市值、流通市值） / Synchronously fetch daily valuation metrics (PE/PB/PS/PCF and market caps)."""
     norm = normalize_symbol(symbol)
     if norm.endswith(".BJ") or norm.startswith("999"):
         return pl.DataFrame()
@@ -369,6 +376,7 @@ def _fetch_index_bars_sync(
     start_date: dt.date,
     end_date: dt.date,
 ) -> pl.DataFrame:
+    """同步拉取基准指数日线行情 / Synchronously fetch daily bars for a benchmark index."""
     norm = normalize_symbol(index_symbol)
     bs_code = _to_bs_code(norm)
     idx_name = _INDEX_NAMES.get(norm, norm)
@@ -416,11 +424,12 @@ def _fetch_index_bars_sync(
 
 
 class BaoStockProvider(DataProvider):
-    """BaoStock provider acting as stable historical & metadata fallback."""
+    """BaoStock 数据提供器，作为稳定的历史行情与元数据回退源 / BaoStock provider acting as stable historical & metadata fallback."""
 
     name = "baostock"
 
     async def fetch_stock_list(self) -> pl.DataFrame:
+        """异步获取 A 股股票列表 / Asynchronously fetch A-share stock list."""
         return await asyncio.wait_for(asyncio.to_thread(_fetch_stock_list_sync), timeout=45.0)
 
     async def fetch_daily_bars(
@@ -429,6 +438,7 @@ class BaoStockProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """异步获取个股日线行情 / Asynchronously fetch daily bars for a symbol."""
         return await asyncio.wait_for(
             asyncio.to_thread(_fetch_daily_bars_sync, symbol, start_date, end_date),
             timeout=20.0,
@@ -440,6 +450,7 @@ class BaoStockProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """异步获取个股日频估值序列 / Asynchronously fetch daily valuation series for a symbol."""
         return await asyncio.wait_for(
             asyncio.to_thread(_fetch_valuation_bars_sync, symbol, start_date, end_date),
             timeout=35.0,
@@ -451,6 +462,7 @@ class BaoStockProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
+        """异步获取基准指数日线行情 / Asynchronously fetch daily bars for a benchmark index."""
         return await asyncio.wait_for(
             asyncio.to_thread(_fetch_index_bars_sync, index_symbol, start_date, end_date),
             timeout=20.0,

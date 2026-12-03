@@ -1,3 +1,5 @@
+"""化工品景气度与个股均线趋势共振选股策略 / Chemical commodity cycle prosperity and stock trend resonance strategy."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -12,6 +14,8 @@ from quant4me.universe.filter import apply_universe_filter, attach_stock_meta
 
 
 class ChemCycleParams(BaseModel):
+    """商品景气共振策略参数模型 / Parameter model for the commodity cycle resonance strategy."""
+
     comm_lookback_days: int = Field(
         default=20,
         ge=5,
@@ -46,6 +50,15 @@ class ChemCycleParams(BaseModel):
 
 @register_strategy
 class ChemCycleResonanceStrategy(BaseStrategy):
+    """商品景气共振趋势选股策略实现 / Commodity prosperity and stock moving-average resonance strategy.
+
+    Attributes:
+        strategy_id: 策略唯一标识 / Unique strategy identifier.
+        display_name: 策略展示名称 / Display name.
+        description: 策略描述 / Strategy description.
+        ParamModel: 参数校验模型 / Parameter validation model.
+    """
+
     strategy_id = "chem_cycle_resonance"
     display_name = "商品景气共振趋势选股"
     description = (
@@ -62,6 +75,7 @@ class ChemCycleResonanceStrategy(BaseStrategy):
         universe: UniverseConfig,
         context: StrategyContext | None = None,
     ) -> pl.DataFrame:
+        """结合时点对齐商品特征与个股均线趋势扫描共振信号 / Scan resonance signals by joining as-of commodity features with stock MA trends."""
         if (
             bars_df.is_empty()
             or context is None

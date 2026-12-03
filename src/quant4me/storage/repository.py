@@ -1,3 +1,5 @@
+"""基于 DuckDB 与 Parquet 的本地行情、元数据、大宗商品及预设仓库模块 / Embedded DuckDB + Parquet repository module for market data, metadata, commodities, and presets."""
+
 from __future__ import annotations
 
 import datetime as dt
@@ -109,9 +111,10 @@ INDEX_BARS_SCHEMA: dict[str, pl.DataType] = {
 
 
 class MarketRepository:
-    """Embedded DuckDB + Parquet repository for A-share metadata, bars, and signal history."""
+    """基于 DuckDB + Parquet 的 A 股元数据、行情 K 线与选股历史仓库 / Embedded DuckDB + Parquet repository for A-share metadata, bars, and signal history."""
 
     def __init__(self, data_dir: str | Path) -> None:
+        """初始化仓库目录结构与 DuckDB 元数据表 / Initialize repository directory layout and DuckDB metadata tables."""
         self.data_dir = Path(data_dir)
         self.meta_dir = self.data_dir / "meta"
         self.daily_dir = self.data_dir / "daily"
@@ -128,12 +131,14 @@ class MarketRepository:
         self._ensure_dirs_and_tables()
 
     def bars_mtime_ns(self) -> int:
+        """返回 bars.parquet 文件的纳秒级修改时间（用于缓存失效） / Return nanosecond mtime of bars.parquet for cache invalidation."""
         with self._lock:
             if not self.bars_path.exists():
                 return 0
             return self.bars_path.stat().st_mtime_ns
 
     def _ensure_dirs_and_tables(self) -> None:
+        """创建本地存储目录并初始化 DuckDB 同步状态与预设表 / Create local storage directories and initialize DuckDB sync/preset tables."""
         self.meta_dir.mkdir(parents=True, exist_ok=True)
         self.daily_dir.mkdir(parents=True, exist_ok=True)
         self.valuation_dir.mkdir(parents=True, exist_ok=True)
@@ -247,12 +252,14 @@ class MarketRepository:
 
     @staticmethod
     def _atomic_write_parquet(df: pl.DataFrame, target: Path) -> None:
+        """通过临时文件原子替换写入 Parquet / Atomically write a Parquet file via temporary file replacement."""
         tmp = target.with_suffix(".parquet.tmp")
         df.write_parquet(tmp)
         os.replace(tmp, target)
 
     @staticmethod
     def _cast_stocks_df(df: pl.DataFrame) -> pl.DataFrame:
+        """将股票元数据表规范化为 STOCKS_SCHEMA / Cast stock metadata DataFrame to STOCKS_SCHEMA."""
         if df.is_empty():
             return pl.DataFrame(schema=STOCKS_SCHEMA)
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
@@ -270,6 +277,7 @@ class MarketRepository:
 
     @staticmethod
     def _cast_bars_df(df: pl.DataFrame) -> pl.DataFrame:
+        """将日线行情表规范化为 BARS_SCHEMA / Cast daily bars DataFrame to BARS_SCHEMA."""
         if df.is_empty():
             return pl.DataFrame(schema=BARS_SCHEMA)
         exprs: list[pl.Expr] = []
@@ -288,6 +296,7 @@ class MarketRepository:
         return df.select(exprs)
 
     def upsert_stocks(self, df: pl.DataFrame) -> int:
+        """合并写入股票基础元数据（按 symbol 去重保留最新） / Upsert stock metadata into Parquet (deduplicated by symbol)."""
         if df.is_empty():
             return 0
         incoming = self._cast_stocks_df(df)
@@ -302,6 +311,7 @@ class MarketRepository:
             return merged.height
 
     def load_stocks(self) -> pl.DataFrame:
+        """读取全量股票基础元数据表 / Load the stock metadata DataFrame."""
         with self._lock:
             if not self.stocks_path.exists():
                 return pl.DataFrame(schema=STOCKS_SCHEMA)
@@ -312,6 +322,7 @@ class MarketRepository:
         df: pl.DataFrame,
         source: str | dict[str, str] = "unknown",
     ) -> int:
+        """合并写入个股日线行情并更新 DuckDB sync_state / Upsert daily stock bars into Parquet and update DuckDB sync_state."""
         if df.is_empty():
             return 0
         incoming = self._cast_bars_df(df)
@@ -326,7 +337,7 @@ class MarketRepository:
             )
             self._atomic_write_parquet(merged, self.bars_path)
 
-            # Update sync_state for incoming symbols
+            # 更新写入标的对应的同步状态表 / Update sync_state for incoming symbols
             touched_symbols = incoming.select("symbol").unique().to_series().to_list()
             stats = (
                 merged.filter(pl.col("symbol").is_in(touched_symbols))
@@ -367,7 +378,7 @@ class MarketRepository:
         purge_seed: bool = True,
         purge_truncated_max_bars: int = 5,
     ) -> dict[str, int]:
-        """Remove synthetic seed stocks and truncated/incomplete symbols from Parquet & DuckDB."""
+        """从 Parquet 与 DuckDB 中清理模拟演示数据及截断残缺标的 / Remove synthetic seed stocks and truncated/incomplete symbols from Parquet & DuckDB."""
         with self._lock:
             state_map = self.get_sync_state_map()
             stocks_df = self.load_stocks()
@@ -460,6 +471,7 @@ class MarketRepository:
         end_date: str | dt.date | None = None,
         symbols: list[str] | None = None,
     ) -> pl.DataFrame:
+        """按日期区间与标的列表惰性扫描并读取日线行情 / Lazily scan and load daily stock bars filtered by date range and symbols."""
         with self._lock:
             if not self.bars_path.exists():
                 return pl.DataFrame(schema=BARS_SCHEMA)
@@ -476,6 +488,7 @@ class MarketRepository:
             return lf.sort(["symbol", "trade_date"]).collect()
 
     def get_synced_symbols(self) -> set[str]:
+        """返回本地已有有效 K 线的标的集合 / Return the set of symbols with synced bars."""
         return {
             sym
             for sym, info in self.get_sync_state_map().items()
@@ -483,6 +496,7 @@ class MarketRepository:
         }
 
     def get_sync_state_map(self) -> dict[str, dict[str, Any]]:
+        """获取所有标的的同步状态映射（含起止日期、条数与来源） / Return sync state mapping for all symbols (min/max date, bar count, source)."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 rows = con.execute(
@@ -535,10 +549,12 @@ class MarketRepository:
             }
 
     def get_latest_trade_date(self) -> str | None:
+        """返回本地最新有效交易日 ISO 字符串 / Return the latest active trade date as an ISO string."""
         dates = self.list_trade_dates(limit=1)
         return dates[0] if dates else None
 
     def list_trade_dates(self, limit: int = 120) -> list[str]:
+        """按倒序返回本地最近 N 个有效交易日列表 / Return the latest N active trade dates in descending order."""
         with self._lock:
             if not self.bars_path.exists():
                 return []
@@ -561,6 +577,7 @@ class MarketRepository:
         hit_count: int,
         params_json: str,
     ) -> None:
+        """将单次选股扫描记录写入 DuckDB screen_history / Record a screening run into DuckDB screen_history."""
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
@@ -575,6 +592,7 @@ class MarketRepository:
 
     @staticmethod
     def _row_to_preset_dict(row: tuple[Any, ...]) -> dict[str, Any]:
+        """将 strategy_presets 表行元组解析为字典 / Convert a strategy_presets row tuple into a dictionary."""
         preset_name, strategy_id, name, description, universe_json, params_json, updated_at = row
         return {
             "preset_name": preset_name,
@@ -587,6 +605,7 @@ class MarketRepository:
         }
 
     def list_strategy_presets(self) -> list[dict[str, Any]]:
+        """列出所有已保存的策略调参预设 / List all saved strategy parameter presets."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 rows = con.execute(
@@ -599,6 +618,7 @@ class MarketRepository:
         return [self._row_to_preset_dict(r) for r in rows]
 
     def get_strategy_preset(self, preset_name: str) -> dict[str, Any] | None:
+        """按预设名称查询单个策略预设 / Fetch a single strategy preset by name."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 row = con.execute(
@@ -620,6 +640,7 @@ class MarketRepository:
         universe: dict[str, Any],
         params: dict[str, Any],
     ) -> dict[str, Any]:
+        """新增或更新策略调参预设 / Insert or update a strategy parameter preset."""
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         universe_json = json.dumps(universe, ensure_ascii=False)
         params_json = json.dumps(params, ensure_ascii=False)
@@ -644,6 +665,7 @@ class MarketRepository:
         }
 
     def delete_strategy_preset(self, preset_name: str) -> bool:
+        """按名称删除策略预设 / Delete a strategy preset by name."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 exists = con.execute(
@@ -668,6 +690,7 @@ class MarketRepository:
         adjust: str = "none",
         period: KlinePeriod = "day",
     ) -> dict[str, Any]:
+        """获取单只股票带均线与技术指标的 K 线序列（支持复权与多周期重采样） / Fetch single-stock K-line bars with technical indicators (supports QFQ and multi-period resampling)."""
         norm = normalize_symbol(symbol)
         stocks_df = self.load_stocks()
         meta_row = stocks_df.filter(pl.col("symbol") == norm)
@@ -732,6 +755,7 @@ class MarketRepository:
             df = df.tail(limit)
 
         def _opt_round(val: Any, ndigits: int = 2) -> float | None:
+            """对可选浮点值进行安全四舍五入，过滤 None 与 NaN / Safely round an optional float value, returning None for None or NaN."""
             if val is None:
                 return None
             f = float(val)
@@ -771,6 +795,7 @@ class MarketRepository:
         return {"stock": stock_info, "adjust": adjust, "period": period, "bars": bars}
 
     def default_snapshot_path(self) -> Path:
+        """返回默认行情快照归档文件路径 / Return the default snapshot archive file path."""
         return self.data_dir / "snapshots" / "quant4me-data-snapshot.tar.gz"
 
     def replace_snapshot_data(
@@ -782,7 +807,7 @@ class MarketRepository:
         commodity_bars_df: pl.DataFrame | None = None,
         commodity_source_map: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """Atomically replace local stocks/bars Parquet and rebuild sync_state (preserving presets, history & unbundled commodities)."""
+        """原子替换本地股票/行情 Parquet 并重建同步状态（保留预设、历史记录与未打包商品数据） / Atomically replace local stocks/bars Parquet and rebuild sync_state (preserving presets, history & unbundled commodities)."""
         with self._lock:
             norm_stocks = self._cast_stocks_df(stocks_df)
             if not norm_stocks.is_empty():
@@ -852,6 +877,7 @@ class MarketRepository:
         return self.get_storage_summary()
 
     def get_storage_summary(self) -> dict[str, Any]:
+        """统计本地股票元数据、已同步标的数、总 K 线数与文件体积 / Summarize local stock metadata, synced count, total bars, and file size."""
         stocks_df = self.load_stocks()
         total_meta_stocks = stocks_df.height
         board_counts: dict[str, int] = {}
@@ -893,10 +919,11 @@ class MarketRepository:
             }
 
     # ------------------------------------------------------------------
-    # Commodity & chemical data repository methods (isolated tables)
+    # 大宗商品与化工品数据仓库方法（独立隔离表） / Commodity & chemical data repository methods (isolated tables)
     # ------------------------------------------------------------------
 
     def _resolve_commodity_config_path(self, config_path: Path | None = None) -> Path | None:
+        """定位内置商品与价差配方 YAML 配置文件路径 / Resolve path to the commodities.yaml configuration file."""
         if config_path is not None:
             return config_path if config_path.exists() else None
         local_cfg = self.data_dir.parent / "configs" / "commodities.yaml"
@@ -907,6 +934,7 @@ class MarketRepository:
 
     @staticmethod
     def _cast_commodities_df(df: pl.DataFrame) -> pl.DataFrame:
+        """将大宗商品元数据表规范化为 COMMODITIES_SCHEMA / Cast commodity metadata DataFrame to COMMODITIES_SCHEMA."""
         if df.is_empty():
             return pl.DataFrame(schema=COMMODITIES_SCHEMA)
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
@@ -930,6 +958,7 @@ class MarketRepository:
 
     @staticmethod
     def _cast_commodity_bars_df(df: pl.DataFrame) -> pl.DataFrame:
+        """将大宗商品行情表规范化为 COMMODITY_BARS_SCHEMA 并自动推导基差 / Cast commodity bars DataFrame to COMMODITY_BARS_SCHEMA and auto-derive basis."""
         if df.is_empty():
             return pl.DataFrame(schema=COMMODITY_BARS_SCHEMA)
         exprs: list[pl.Expr] = []
@@ -958,7 +987,7 @@ class MarketRepository:
         )
         if casted.is_empty():
             return casted
-        # Auto-derive basis & basis_rate when ref_futures_price is present
+        # 当存在参考期货价时自动推导基差与基差率 / Auto-derive basis & basis_rate when ref_futures_price is present
         casted = casted.with_columns(
             pl.when(
                 pl.col("basis").is_null()
@@ -985,6 +1014,7 @@ class MarketRepository:
         df: pl.DataFrame,
         source_map: dict[str, str] | None = None,
     ) -> None:
+        """根据商品行情 DataFrame 全量重建 DuckDB commodity_sync_state 表 / Rebuild DuckDB commodity_sync_state table from the commodity bars DataFrame."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 con.execute("DELETE FROM commodity_sync_state")
@@ -1022,7 +1052,7 @@ class MarketRepository:
                 )
 
     def ensure_commodity_baseline(self, config_path: Path | None = None) -> None:
-        """Seed builtin commodity catalog, spread recipes, and stock mappings from YAML without overwriting custom edits."""
+        """从 YAML 种子化内置大宗商品目录、价差配方与股票映射，不覆盖用户自定义修改 / Seed builtin commodity catalog, spread recipes, and stock mappings from YAML without overwriting custom edits."""
         cfg_file = self._resolve_commodity_config_path(config_path)
         if cfg_file is None:
             return
@@ -1031,7 +1061,7 @@ class MarketRepository:
 
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
         with self._lock:
-            # 1. Commodities metadata: insert only missing symbols
+            # 1. 商品元数据：仅插入尚不存在的品种 / 1. Commodities metadata: insert only missing symbols
             comm_items = raw.get("commodities") or []
             if comm_items:
                 existing_df = self.load_commodities()
@@ -1058,7 +1088,7 @@ class MarketRepository:
                 if new_rows:
                     self.upsert_commodities(pl.DataFrame(new_rows))
 
-            # 2. Spread recipes & stock mappings in DuckDB: insert if missing
+            # 2. DuckDB 价差配方与股商映射：仅插入缺失项 / 2. Spread recipes & stock mappings in DuckDB: insert if missing
             recipes = raw.get("spread_recipes") or []
             mappings = raw.get("stock_mappings") or []
             with duckdb.connect(str(self.duckdb_path)) as con:
@@ -1120,6 +1150,7 @@ class MarketRepository:
                     )
 
     def upsert_commodities(self, df: pl.DataFrame) -> int:
+        """合并写入大宗商品元数据表 / Upsert commodity metadata into Parquet."""
         if df.is_empty():
             return 0
         incoming = self._cast_commodities_df(df)
@@ -1134,6 +1165,7 @@ class MarketRepository:
             return merged.height
 
     def load_commodities(self) -> pl.DataFrame:
+        """读取全量大宗商品元数据表 / Load the commodity metadata DataFrame."""
         with self._lock:
             if not self.commodities_path.exists():
                 return pl.DataFrame(schema=COMMODITIES_SCHEMA)
@@ -1144,6 +1176,7 @@ class MarketRepository:
         df: pl.DataFrame,
         source: str | dict[str, str] = "unknown",
     ) -> int:
+        """合并写入大宗商品日线序列并更新 DuckDB commodity_sync_state / Upsert commodity daily bars into Parquet and update DuckDB commodity_sync_state."""
         if df.is_empty():
             return 0
         if "source" not in df.columns and isinstance(source, str):
@@ -1233,6 +1266,7 @@ class MarketRepository:
         end_date: str | dt.date | None = None,
         symbols: list[str] | None = None,
     ) -> pl.DataFrame:
+        """按日期区间与品种代码读取大宗商品行情序列 / Load commodity bars filtered by date range and symbols."""
         with self._lock:
             if not self.commodity_bars_path.exists():
                 return pl.DataFrame(schema=COMMODITY_BARS_SCHEMA)
@@ -1249,6 +1283,7 @@ class MarketRepository:
             return lf.sort(["symbol", "trade_date"]).collect()
 
     def get_commodity_sync_state_map(self) -> dict[str, dict[str, Any]]:
+        """获取所有大宗商品品种的同步状态映射 / Return sync state mapping for all commodities."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 rows = con.execute(
@@ -1266,6 +1301,7 @@ class MarketRepository:
             }
 
     def get_commodity_storage_summary(self) -> dict[str, Any]:
+        """统计大宗商品元数据、已同步品种数与总行情条数 / Summarize commodity metadata, synced count, and total bars."""
         meta_df = self.load_commodities()
         with self._lock:
             if not self.commodity_bars_path.exists():
@@ -1302,6 +1338,7 @@ class MarketRepository:
         commodity_symbol: str | None = None,
         stock_symbol: str | None = None,
     ) -> list[CommodityStockLink]:
+        """查询大宗商品与 A 股上市公司的映射关系列表 / List commodity-to-stock mapping links filtered by commodity or stock symbol."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 query = (
@@ -1331,6 +1368,7 @@ class MarketRepository:
         ]
 
     def load_commodity_stock_map_df(self) -> pl.DataFrame:
+        """将全部商品-股票映射关系加载为 Polars DataFrame / Load all commodity-stock mappings as a Polars DataFrame."""
         links = self.list_commodity_stock_links()
         if not links:
             return pl.DataFrame(
@@ -1347,6 +1385,7 @@ class MarketRepository:
         return pl.DataFrame([l.model_dump() for l in links])
 
     def upsert_commodity_stock_link(self, link: CommodityStockLink) -> CommodityStockLink:
+        """新增或更新单条商品-股票映射关系 / Insert or update a commodity-stock mapping link."""
         csym = normalize_commodity_symbol(link.commodity_symbol)
         ssym = normalize_symbol(link.stock_symbol)
         now_iso = dt.datetime.now().isoformat(timespec="seconds")
@@ -1373,6 +1412,7 @@ class MarketRepository:
         return link.model_copy(update={"commodity_symbol": csym, "stock_symbol": ssym})
 
     def delete_commodity_stock_link(self, commodity_symbol: str, stock_symbol: str) -> bool:
+        """删除指定的商品-股票映射关系 / Delete a specific commodity-stock mapping link."""
         csym = normalize_commodity_symbol(commodity_symbol)
         ssym = normalize_symbol(stock_symbol)
         with self._lock:
@@ -1390,6 +1430,7 @@ class MarketRepository:
                 return True
 
     def list_spread_recipes(self) -> list[SpreadRecipe]:
+        """列出所有已配置的大宗商品价差配方 / List all configured commodity spread recipes."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 rows = con.execute(
@@ -1417,6 +1458,7 @@ class MarketRepository:
         return out
 
     def upsert_spread_recipe(self, recipe: SpreadRecipe) -> SpreadRecipe:
+        """新增或更新大宗商品价差配方 / Insert or update a commodity spread recipe."""
         sym = normalize_commodity_symbol(recipe.symbol, default_kind="SPREAD")
         legs = [
             SpreadLeg(
@@ -1450,6 +1492,7 @@ class MarketRepository:
         return recipe.model_copy(update={"symbol": sym, "legs": legs})
 
     def delete_spread_recipe(self, symbol: str) -> bool:
+        """按价差代码删除价差配方 / Delete a commodity spread recipe by symbol."""
         sym = normalize_commodity_symbol(symbol, default_kind="SPREAD")
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
@@ -1467,6 +1510,7 @@ class MarketRepository:
 
     @staticmethod
     def _cast_valuation_df(df: pl.DataFrame, default_source: str = "baostock") -> pl.DataFrame:
+        """将个股估值指标表规范化为 VALUATION_SCHEMA / Cast stock valuation DataFrame to VALUATION_SCHEMA."""
         if df.is_empty():
             return pl.DataFrame(schema=VALUATION_SCHEMA)
         exprs: list[pl.Expr] = []
@@ -1489,6 +1533,7 @@ class MarketRepository:
         return df.select(exprs).filter(pl.col("trade_date").is_not_null())
 
     def upsert_valuation_bars(self, df: pl.DataFrame, source: str = "baostock") -> int:
+        """合并写入个股历史估值数据并更新 DuckDB valuation_sync_state / Upsert stock valuation bars into Parquet and update DuckDB valuation_sync_state."""
         if df.is_empty():
             return 0
         with self._lock:
@@ -1545,6 +1590,7 @@ class MarketRepository:
         end_date: str | dt.date | None = None,
         symbols: list[str] | None = None,
     ) -> pl.DataFrame:
+        """按日期区间与标的列表读取个股估值序列 / Load stock valuation bars filtered by date range and symbols."""
         with self._lock:
             if not self.valuation_path.exists():
                 return pl.DataFrame(schema=VALUATION_SCHEMA)
@@ -1561,6 +1607,7 @@ class MarketRepository:
             return lf.sort(["symbol", "trade_date"]).collect()
 
     def get_valuation_sync_state_map(self) -> dict[str, dict[str, Any]]:
+        """获取个股估值数据的同步状态映射 / Return sync state mapping for stock valuation data."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 rows = con.execute(
@@ -1579,6 +1626,7 @@ class MarketRepository:
 
     @staticmethod
     def _cast_index_bars_df(df: pl.DataFrame, default_source: str = "baostock") -> pl.DataFrame:
+        """将指数日线表规范化为 INDEX_BARS_SCHEMA / Cast index bars DataFrame to INDEX_BARS_SCHEMA."""
         if df.is_empty():
             return pl.DataFrame(schema=INDEX_BARS_SCHEMA)
         exprs: list[pl.Expr] = []
@@ -1603,6 +1651,7 @@ class MarketRepository:
         return df.select(exprs).filter(pl.col("trade_date").is_not_null())
 
     def upsert_index_bars(self, df: pl.DataFrame, source: str = "baostock") -> int:
+        """合并写入市场指数日线行情并更新 DuckDB index_sync_state / Upsert index daily bars into Parquet and update DuckDB index_sync_state."""
         if df.is_empty():
             return 0
         with self._lock:
@@ -1659,6 +1708,7 @@ class MarketRepository:
         start_date: str | dt.date | None = None,
         end_date: str | dt.date | None = None,
     ) -> pl.DataFrame:
+        """按指数代码与日期区间读取指数日线行情 / Load index daily bars filtered by symbol and date range."""
         with self._lock:
             if not self.index_bars_path.exists():
                 return pl.DataFrame(schema=INDEX_BARS_SCHEMA)
@@ -1674,6 +1724,7 @@ class MarketRepository:
             return lf.sort(["symbol", "trade_date"]).collect()
 
     def get_index_sync_state_map(self) -> dict[str, dict[str, Any]]:
+        """获取指数行情的同步状态映射 / Return sync state mapping for index bars."""
         with self._lock:
             with duckdb.connect(str(self.duckdb_path)) as con:
                 rows = con.execute(
@@ -1691,7 +1742,7 @@ class MarketRepository:
             }
 
     def build_strategy_context(self) -> StrategyContext:
-        """Assemble optional point-in-time commodity, valuation, and index context for strategies."""
+        """组装跨资产时点对齐的大宗商品、估值与指数上下文供选股使用 / Assemble optional point-in-time commodity, valuation, and index context for strategies."""
         if not self.commodities_path.exists():
             self.ensure_commodity_baseline()
         return StrategyContext(

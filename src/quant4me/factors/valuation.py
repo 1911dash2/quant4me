@@ -1,3 +1,5 @@
+"""时点（PIT）估值因子异步对齐与特征附加模块 / Point-in-time (PIT) valuation factor as-of alignment module."""
+
 from __future__ import annotations
 
 import polars as pl
@@ -17,7 +19,7 @@ def attach_valuation_features_asof(
     valuation_bars_df: pl.DataFrame | None,
     max_stale_days: int = 15,
 ) -> pl.DataFrame:
-    """Attach point-in-time valuation fields onto stock bars via backward join_asof (zero lookahead)."""
+    """通过向后 as-of 连接将时点估值字段附加到股票行情上（零未来函数）/ Attach point-in-time valuation fields onto stock bars via backward join_asof (zero lookahead)."""
     if stock_bars_df.is_empty():
         return stock_bars_df
 
@@ -38,7 +40,7 @@ def attach_valuation_features_asof(
         .sort(["_val_date", "symbol"])
     )
 
-    # Sort by trade_date first so Polars join_asof verifies sortedness cleanly within each symbol group
+    # 先按 trade_date 排序，使 Polars join_asof 能在每个标的分组内干净地校验有序性 / Sort by trade_date first so Polars join_asof verifies sortedness cleanly within each symbol group
     base = stock_bars_df.drop([c for c in VALUATION_FEATURE_COLS if c in stock_bars_df.columns])
     base = base.sort(["trade_date", "symbol"])
 
