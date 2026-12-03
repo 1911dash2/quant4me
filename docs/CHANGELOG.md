@@ -6,6 +6,7 @@
 
 ## 2026-12-02
 
+- **约定目录自动重启与本地规则解析优化**：`quant4me serve --reload` 与 `./scripts/start.sh`（默认 `QUANT4ME_RELOAD=1`）支持按约定目录（`src/quant4me` 与 `configs`，监听 `*.py`/`*.yaml`/`*.html`）热重启双栈服务，排除 `data/` 与 `lab_strategies/` 避免同步误中断；优化 `LocalRuleAdapter` 对「收盘红」「最近N天」及 `T-1` 量比倍数的提取。
 - **五大类纯 Polars OHLCV `FactorEngine` 因子引擎与复权双轨**：新增 `core/indicators.py`、`factors/candlestick.py`、`sentiment.py`、`timeseries.py`、`transforms.py`、`engine.py`（`FactorEngine`）并扩展 `technical.py`（覆盖技术指标、K线形态与A股涨跌停/连板/炸板、全市场横截面情绪、时序统计与截面排名共百余维特征）；实现「前复权算技术/时序指标 + 原始价算涨跌停」双轨保护、补齐 BaoStock `query_adjust_factor` 真实复权因子同步，并在选股/回测/K线重算链路中挂载基于文件 mtime 缓存的全市场情绪上下文以防单股切片失真。
 - **多因子示范策略、`score` 综合排序与策略工坊指标同步**：新增 `boll_squeeze_breakout`（布林收口蓄势突破）与 `pullback_resonance`（多头缩量回踩+RSI/MACD共振）策略；日线选股回溯窗口扩充至 400 日历日并打通选股/评估/组合回测的 `score` 优先排序；同步将 ATR/ADX/CCI/MFI/WR/OBV/VWAP偏离/炸板/连板/锤子线/阳包阴/反包/波动率/量价相关/市场情绪等 22 项新指标注册进 `strategy_lab/` DSL、编译器、独立代码生成器及本地规则解析引擎。
 - **双端 K 线看盘三栏副图升级与 ML 二期规划**：扩展 `get_stock_kline` 输出 `BOLL`、`MACD`、`RSI(6/14)` 与 `KDJ` 指标，升级 React 端 `StockKlineModal.tsx` 与内置零构建看板 `index.html` 为「主图(`MA`/`BOLL`/`裸K`) + 成交量 `VOL` + 技术副图(`MACD`/`RSI`/`KDJ`)」三栏联动视图；并在 `docs/ROADMAP.md` 补充二期 `MLModelTrainer`（爆发力评分 + 横截面分档 + `LGBMRanker`）规划蓝图。

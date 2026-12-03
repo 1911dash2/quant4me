@@ -33,8 +33,8 @@ python3 -m venv .venv
 # 一键启动 Web 看板（默认启用 IPv4+IPv6 双栈监听 0.0.0.0:8000 与 [::]:8000）
 ./scripts/start.sh
 
-# 如需自定义端口或绑定地址：
-QUANT4ME_PORT=8080 QUANT4ME_HOST=dual ./scripts/start.sh
+# 如需自定义端口、绑定地址或关闭自动重启：
+QUANT4ME_PORT=8080 QUANT4ME_HOST=dual QUANT4ME_RELOAD=0 ./scripts/start.sh
 ```
 
 > **跨机迁移与免爬开箱即用**：本地数据全部存储在 `data/` 目录（不直接提交大体积二进制到 Git 仓库）。首次部署启动若检测到本地无行情，看板会自动优先读取 `data/snapshots/quant4me-data-snapshot.tar.gz` 或从 `configs/settings.yaml` 中配置的 Release `snapshot_url`（可用 `QUANT4ME_SNAPSHOT_URL` 覆盖）下载全市场基线快照；若公司网络限制本地上传 Release，可直接在 GitHub 仓库 `Actions` 页面手动运行 **Build & Publish Data Snapshot** 由云端自动生成并发布；导入后在「数据中心」手动点一次「一键自动补齐已有股票缺口」即可补全最新几个交易日。

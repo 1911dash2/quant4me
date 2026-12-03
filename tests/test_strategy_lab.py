@@ -239,6 +239,19 @@ def test_local_rule_adapter_handles_recent_days_red_close_and_t_minus_offset():
     assert leaves[2].right is not None and leaves[2].right.value == 2.0
 
 
+def test_serve_reload_options_watch_only_code_and_configs(tmp_path: Path):
+    from quant4me.cli import _resolve_reload_options
+
+    root = _setup_isolated_root(tmp_path)
+    (root / "src" / "quant4me").mkdir(parents=True, exist_ok=True)
+    (root / "data").mkdir(parents=True, exist_ok=True)
+    dirs, includes = _resolve_reload_options(root)
+    assert str(root / "src" / "quant4me") in dirs
+    assert str(root / "configs") in dirs
+    assert all("data" not in d and "lab_strategies" not in d for d in dirs)
+    assert set(includes) == {"*.py", "*.yaml", "*.html"}
+
+
 def test_lab_end_to_end_data_check_autosync_backtest_save_promote_and_cli(tmp_path: Path):
     root = _setup_isolated_root(tmp_path)
     try:

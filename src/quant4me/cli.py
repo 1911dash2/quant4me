@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
 import socket
 from pathlib import Path
 
 import uvicorn
+from uvicorn.supervisors import ChangeReload
 
 from quant4me.config import (
     get_project_root,
@@ -113,6 +115,11 @@ def main(argv: list[str] | None = None, project_root: Path | None = None) -> Non
     p_serve = sub.add_parser("serve", help="启动 Web 看板服务")
     p_serve.add_argument("--host", type=str, default="dual")
     p_serve.add_argument("--port", type=int, default=8000)
+    p_serve.add_argument(
+        "--reload",
+        action="store_true",
+        help="监听 src/quant4me 与 configs 下的 .py/.yaml/.html 改动并自动重启",
+    )
 
     p_lab = sub.add_parser("lab", help="策略工坊：AI生成、管理实验策略与吸收进主模块")
     lab_sub = p_lab.add_subparsers(dest="lab_cmd", required=True)
@@ -394,12 +401,45 @@ def main(argv: list[str] | None = None, project_root: Path | None = None) -> Non
             return
 
     if args.command == "serve":
-        _serve_dual_stack(args.host, args.port)
+        env_reload = os.environ.get("QUANT4ME_RELOAD", "").strip().lower() in {
+            "1",
+            "true",
+            "yes",
+            "on",
+        }
+        _serve_dual_stack(
+            args.host,
+            args.port,
+            reload=bool(args.reload or env_reload),
+            project_root=root,
+        )
 
 
-def _serve_dual_stack(host: str, port: int) -> None:
+def _resolve_reload_options(project_root: Path | None = None) -> tuple[list[str], list[str]]:
+    root = project_root or get_project_root()
+    candidates = [root / "src" / "quant4me", root / "configs"]
+    reload_dirs = [str(p) for p in candidates if p.exists()]
+    reload_includes = ["*.py", "*.yaml", "*.html"]
+    return reload_dirs, reload_includes
+
+
+def _serve_dual_stack(
+    host: str,
+    port: int,
+    reload: bool = False,
+    project_root: Path | None = None,
+) -> None:
+    reload_dirs, reload_includes = _resolve_reload_options(project_root)
+
     if host not in ("dual", "::", "0.0.0.0", ""):
-        uvicorn.run("quant4me.api.app:app", host=host, port=port, reload=False)
+        uvicorn.run(
+            "quant4me.api.app:app",
+            host=host,
+            port=port,
+            reload=reload,
+            reload_dirs=reload_dirs if reload else None,
+            reload_includes=reload_includes if reload else None,
+        )
         return
 
     sockets: list[socket.socket] = []
@@ -419,8 +459,19 @@ def _serve_dual_stack(host: str, port: int) -> None:
     except OSError:
         pass
 
-    config = uvicorn.Config("quant4me.api.app:app", host="0.0.0.0", port=port, reload=False)
-    uvicorn.Server(config).run(sockets=sockets)
+    config = uvicorn.Config(
+        "quant4me.api.app:app",
+        host="0.0.0.0",
+        port=port,
+        reload=reload,
+        reload_dirs=reload_dirs if reload else None,
+        reload_includes=reload_includes if reload else None,
+    )
+    server = uvicorn.Server(config)
+    if reload:
+        ChangeReload(config, target=server.run, sockets=sockets).run()
+    else:
+        server.run(sockets=sockets)
 
 
 if __name__ == "__main__":
