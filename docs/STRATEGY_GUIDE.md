@@ -49,6 +49,41 @@
    - `evaluate_anchor_followup(...)`：核心时序窗口算子——自动跳过停牌日，检验“锚点日 `T` 满足 `anchor_expr`，且 `T+k` 满足放量规则与 `trigger_expr`”，自动填充上述全部必需输出列！
    - `attach_commodity_features_asof(...)`（`quant4me.factors.commodity`）：使用严格向后 `join_asof` 将关联大宗商品的区间涨跌幅与 1 年分位数对齐到每个股票交易日，零未来函数。
 
+### 3.1.1 `FactorEngine` 五大类因子速查与调用方式
+
+当需要编写突破、回踩、多因子打分等非纯放量策略时，推荐直接调用 `FactorEngine.compute(...)`（或 `FactorEngine.compute_all(...)` 获取全量宽表）：
+
+| 分组名 (`groups`) | 核心产出字段示例 | 说明与复权口径 |
+| :--- | :--- | :--- |
+| `technical` | `qfq_open/high/low/close`、`ma5/10/20/60/120`、`ema12/26`、`macd_dif/dea/hist`、`rsi_6/14`、`kdj_k/d/j`、`boll_mid/upper/lower/width/pct_b`、`atr_14`、`atr_pct_14`、`adx_14`、`cci_14`、`wr_14`、`mfi_14`、`obv_norm_20`、`vwap_bias_pct` | 自动基于 `adj_factor` 折算前复权计算跨日指标（若已由多周期重采样为前复权，传 `adjust_prices=(universe.period == "day")` 避免二次折算） |
+| `candlestick` | `is_limit_up`、`is_limit_down`、`is_fried_board`（炸板）、`limit_up_streak`（连板数）、`body_ratio`、`upper/lower_shadow_ratio`、`is_doji`、`is_hammer`、`is_bullish_engulfing`、`is_morning_star`、`is_bullish_reversal`（反包阳）、`gap_up_pct`、`breakout_high_20d/60d` | **双轨计算**：涨跌停与炸板按**原始不复权价 + 分板块规则**精确判定；形态与突破按前复权价计算 |
+| `sentiment` | `mkt_adv_ratio`（上涨占比%）、`mkt_adr`、`mkt_limit_up_cnt`、`mkt_limit_down_cnt`、`mkt_fried_rate`、`mkt_max_streak`、`mkt_above_ma20_pct`、`mkt_amount_ratio_5d/20d`、`excess_ret_1d` | 全市场每日横截面情绪；若传入 `context`，单股切片看盘/回测会自动读取缓存的全市场情绪防失真 |
+| `timeseries` | `ret_3d/5d/10d/20d/60d`、`drawdown_20d/60d`、`volatility_10d/20d`、`ret_skew_20d`、`ret_kurt_20d`、`corr_close_vol_20d`（量价相关）、`turnover_ma5/20/cv20`、`amihud_20d` | 统计时序特征与流动性特征 |
+| `transforms` | `bias_5/20/60`、`ma20_slope5`、`macd_hist_diff1`、`vol_ratio_5/20`、`close_pctile_60`、`ret_20d_cs_rank`、`volatility_20d_cs_rank`、`turnover_ma5_cs_rank` | 派生斜率、乖离率、时序分位及同日横截面百分位排名 |
+
+**策略内调用示例**（更多实战可参考内置插件 `src/quant4me/strategies/boll_squeeze_breakout.py` 与 `pullback_resonance.py`）：
+
+```python
+from quant4me.factors.engine import FactorEngine
+
+df = FactorEngine.compute(
+    bars_df=df,
+    stocks_df=None,  # 已在前方 attach_stock_meta 时传 None 即可
+    groups=("technical", "candlestick", "sentiment", "transforms"),
+    context=context,
+    adjust_prices=(universe.period == "day"),
+    exclude_suspended=universe.exclude_suspended,
+)
+# 直接使用产出列过滤并写入综合打分 score（选股列表与组合回测将按 score 降序优先录取）
+hits = df.filter(
+    (pl.col("qfq_close") > pl.col("boll_upper"))
+    & (pl.col("adx_14") >= 18.0)
+    & (~pl.col("is_fried_board"))
+).with_columns(
+    (pl.col("vol_ratio_5") * 20.0 + pl.col("adx_14")).round(2).alias("score")
+)
+```
+
 ### 3.2 完整端到端开发用例：首板涨停锚点 + 调整后倍量反包
 
 假设你想实现一个全新策略：**先定位曾经涨停（`pct_chg >= 9.5%`）的基准日 `T`，随后在 `T+2 ~ T+5` 天内，某天收盘创基准日以来新强且成交量达到基准日的 `1.5` 倍以上（或保持高量能启动）。**

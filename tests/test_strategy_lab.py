@@ -38,8 +38,15 @@ from quant4me.strategy_lab.llm import generate_strategy_from_prompt
 
 
 def _setup_isolated_root(tmp_path: Path) -> Path:
+    import yaml
+
     project_root = Path(__file__).resolve().parent.parent
     shutil.copytree(project_root / "configs", tmp_path / "configs")
+    settings_file = tmp_path / "configs" / "settings.yaml"
+    if settings_file.exists():
+        cfg = yaml.safe_load(settings_file.read_text(encoding="utf-8")) or {}
+        cfg.setdefault("lab", {})["enable_in_main"] = False
+        settings_file.write_text(yaml.safe_dump(cfg, allow_unicode=True), encoding="utf-8")
     (tmp_path / "lab_strategies").mkdir(parents=True, exist_ok=True)
     (tmp_path / "src" / "quant4me" / "strategies").mkdir(parents=True, exist_ok=True)
     return tmp_path
