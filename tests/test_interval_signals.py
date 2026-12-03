@@ -8,6 +8,7 @@ Verifies interval screening, single-symbol evaluation, and multi-signal K-line i
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shutil
 from pathlib import Path
 
@@ -246,8 +247,11 @@ def test_api_interval_screen_symbol_eval_and_signals_kline(tmp_path):
 
     client = TestClient(create_app(project_root=tmp_path))
     html = client.get("/").text
-    assert "scopeRangeBtn" in html
-    assert "kmSignalStrip" in html
+    asset_match = re.search(r"/assets/index-[^\"]+\.js", html)
+    assert asset_match is not None
+    bundle_res = client.get(asset_match.group(0))
+    assert bundle_res.status_code == 200
+    assert "signals-kline" in bundle_res.text
 
     assert client.post("/api/sync/seed?years=1").status_code == 200
     dates = client.get("/api/trade-dates?limit=120").json()["dates"]

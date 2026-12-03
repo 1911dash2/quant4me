@@ -12,6 +12,7 @@ import asyncio
 import datetime as dt
 import json
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -280,16 +281,15 @@ def test_lab_end_to_end_data_check_autosync_backtest_save_promote_and_cli(tmp_pa
     try:
         client = TestClient(create_app(project_root=root, provider=SeedDataProvider()))
 
-        # 1. Built-in dashboard embeds tab-lab & valid JS
+        # 1. Built-in React SPA serves root and compiled bundle containing Strategy Lab
         html = client.get("/").text
-        assert "tab-lab" in html
-        script_code = html.split("<script>")[1].split("</script>")[0]
-        js_tmp = tmp_path / "lab_dashboard.js"
-        js_tmp.write_text(script_code, encoding="utf-8")
-        node_bin = shutil.which("node") or shutil.which("node", path="/usr/local/bin:/opt/homebrew/bin")
-        if node_bin:
-            proc = subprocess.run([node_bin, "--check", str(js_tmp)], capture_output=True, text=True)
-            assert proc.returncode == 0, proc.stderr
+        assert '<div id="root"></div>' in html
+        asset_match = re.search(r"/assets/index-[^\"]+\.js", html)
+        assert asset_match is not None
+        bundle_res = client.get(asset_match.group(0))
+        assert bundle_res.status_code == 200
+        assert "/api/lab/generate" in bundle_res.text
+        assert "策略工坊" in bundle_res.text
 
         # Seed 1-year bars
         assert client.post("/api/sync/seed?years=1").status_code == 200

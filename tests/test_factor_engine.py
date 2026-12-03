@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import math
+import re
 from pathlib import Path
 
 import polars as pl
@@ -391,8 +392,12 @@ def test_kline_api_indicators_and_layer_boundaries(tmp_path: Path) -> None:
 
     html_resp = client.get("/")
     assert html_resp.status_code == 200
-    assert "kmOverlaySeg" in html_resp.text
-    assert "kmSubIndSeg" in html_resp.text
+    asset_match = re.search(r"/assets/index-[^\"]+\.js", html_resp.text)
+    assert asset_match is not None
+    bundle_res = client.get(asset_match.group(0))
+    assert bundle_res.status_code == 200
+    for marker in ("BOLL", "MACD", "RSI", "KDJ"):
+        assert marker in bundle_res.text
 
     # 验证严格单向分层规则：storage 与 providers 禁止反向导入 factors/strategies/api / Verify strict unidirectional layer rule: storage and providers must not import factors/strategies/api
     pkg_root = Path(__file__).resolve().parents[1] / "src" / "quant4me"

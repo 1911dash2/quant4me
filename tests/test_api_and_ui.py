@@ -7,6 +7,7 @@ Verifies dashboard HTML rendering, health check, seed sync, preset CRUD, screeni
 
 from __future__ import annotations
 
+import re
 import shutil
 from pathlib import Path
 
@@ -22,12 +23,17 @@ def test_dashboard_html_and_core_api_endpoints(tmp_path):
 
     client = TestClient(create_app(project_root=tmp_path))
 
-    # 1. 根路径返回不含 YAML 编辑器且包含评估面板的 Web 看板 HTML / 1. Root serves Web Dashboard HTML without YAML editor & with Evaluator panel
+    # 1. 根路径返回 React SPA 且加载前端 JS 产物 / 1. Root serves React SPA HTML and loads built JS bundle
     root_res = client.get("/")
     assert root_res.status_code == 200
     assert "Quant4Mine" in root_res.text
+    assert '<div id="root"></div>' in root_res.text
     assert "yamlEditor" not in root_res.text
-    assert "evaluatorActionBox" in root_res.text
+    asset_match = re.search(r"/assets/index-[^\"]+\.js", root_res.text)
+    assert asset_match is not None
+    js_res = client.get(asset_match.group(0))
+    assert js_res.status_code == 200
+    assert "/api/evaluate" in js_res.text
 
     # 2. 健康检查与隔离测试库演示数据初始化 / 2. Health & Seed isolated test repo
     assert client.get("/api/health").status_code == 200

@@ -101,9 +101,10 @@ quant4me/
 ├── configs/               # 全局配置文件 (configs/settings.yaml)
 ├── docs/ARCHITECTURE.md   # 分层架构与新增自定义策略指南
 ├── scripts/start.sh       # 一键启动脚本
+├── scripts/build_web.sh   # 将 web/src 编译输出至 src/quant4me/api/static/
 ├── src/quant4me/          # 核心分层包 (core / providers / storage / universe / factors / strategies / evaluator / pipelines / api)
 ├── tests/                 # 单元测试与 API 全链路测试
-└── web/                   # 可选独立 React + TypeScript + ECharts 前端工程
+└── web/                   # React + TypeScript + ECharts 前端源码工程（构建产物内置于 api/static/）
 ```
 
 运行测试：
@@ -114,14 +115,12 @@ quant4me/
 
 更多分层设计与新策略扩展方法，请参考 [架构设计文档](docs/ARCHITECTURE.md)。
 
-## 可选：编译独立 React + ECharts 前端 (`web/`)
+## 前端二次开发与构建 (`web/`)
 
-`web/` 目录下提供完整的 React + TypeScript + Vite + ECharts 前端工程。若后续需要在本地终端编译替换内置看板，可执行：
+项目默认内置的开箱即用看板由 `web/`（React + TypeScript + Vite + ECharts）预构建至 `src/quant4me/api/static/`，普通用户无需安装 Node.js 即可直接启动使用。若需修改前端源码（`web/src/`），请在安装 Node.js 后执行一键构建脚本：
 
 ```bash
-cd web
-npm install
-npm run build
+./scripts/build_web.sh
 ```
 
-编译产物写入 `web/dist/` 后，重启 `./scripts/start.sh` 即可自动切换为 React + ECharts 版 SPA。
+脚本会自动安装依赖（如尚未安装）并将最新产物输出至 `src/quant4me/api/static/`，刷新浏览器即可生效（本地开发热更新也可在 `web/` 下运行 `npm run dev`）。

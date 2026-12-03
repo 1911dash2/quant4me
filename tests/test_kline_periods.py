@@ -8,6 +8,7 @@ Verifies stock OHLCV resampling across periods, mid-week split QFQ continuity, c
 from __future__ import annotations
 
 import datetime as dt
+import re
 import shutil
 from pathlib import Path
 
@@ -290,7 +291,11 @@ def test_end_to_end_multi_period_screen_evaluate_kline_commodity_and_ui(tmp_path
     assert comm_wk["period"] == "week"
     assert len(comm_day["bars"]) > len(comm_wk["bars"]) * 3
 
-    # 7. Dashboard HTML contains zoom/pan & multi-period UI controls
+    # 7. Dashboard bundle contains zoom/pan & multi-period UI controls
     html = client.get("/").text
-    for marker in ("universePeriodSeg", "kmPeriodSeg", "commPeriodSeg", "zoomViewportAtRatio"):
-        assert marker in html
+    asset_match = re.search(r"/assets/index-[^\"]+\.js", html)
+    assert asset_match is not None
+    bundle_res = client.get(asset_match.group(0))
+    assert bundle_res.status_code == 200
+    for marker in ("dataZoom", "周K", "月K"):
+        assert marker in bundle_res.text

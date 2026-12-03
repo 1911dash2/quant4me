@@ -548,7 +548,7 @@ export const StrategyLabPage: React.FC<Props> = ({
                 <Sparkles className="h-4 w-4 text-sky-400" /> AI 自然语言策略工坊
               </h2>
               <p className="text-[11px] text-slate-400">
-                自然语言解析 -> 本地数据充足性检测（缺可同步数据自动补齐）-> 确定性向量化回测
+                自然语言解析 → 本地数据充足性检测（缺可同步数据自动补齐）→ 确定性向量化回测
               </p>
             </div>
             <select

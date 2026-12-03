@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -408,17 +409,15 @@ def test_commodity_api_and_ui_end_to_end(tmp_path: Path):
     shutil.copytree(project_root / "configs", tmp_path / "configs")
     client = TestClient(create_app(project_root=tmp_path))
 
-    # 1. HTML dashboard preserves existing IDs and embeds tab-commodities + valid JS
+    # 1. React SPA dashboard serves root and compiled bundle containing commodities module
     html = client.get("/").text
-    assert "evaluatorActionBox" in html
-    assert "tab-commodities" in html
-    script_code = html.split("<script>")[1].split("</script>")[0]
-    js_tmp = tmp_path / "dashboard_check.js"
-    js_tmp.write_text(script_code, encoding="utf-8")
-    node_bin = shutil.which("node") or shutil.which("node", path="/usr/local/bin:/opt/homebrew/bin")
-    if node_bin:
-        proc = subprocess.run([node_bin, "--check", str(js_tmp)], capture_output=True, text=True)
-        assert proc.returncode == 0, proc.stderr
+    assert '<div id="root"></div>' in html
+    asset_match = re.search(r"/assets/index-[^\"]+\.js", html)
+    assert asset_match is not None
+    bundle_res = client.get(asset_match.group(0))
+    assert bundle_res.status_code == 200
+    assert "/api/commodities/overview" in bundle_res.text
+    assert "大宗" in bundle_res.text
 
     # 2. Seed stocks + commodities via /api/sync/seed
     assert client.post("/api/sync/seed?years=1").status_code == 200

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import datetime as dt
+import re
 import shutil
 from pathlib import Path
 
@@ -237,8 +238,11 @@ def test_api_backfill_endpoint_and_ui_controls(tmp_path):
     client = TestClient(create_app(project_root=tmp_path, provider=rec))
 
     html = client.get("/").text
-    assert "syncWindowSelect" in html
-    assert "btnSyncBackfill" in html
+    asset_match = re.search(r"/assets/index-[^\"]+\.js", html)
+    assert asset_match is not None
+    bundle_res = client.get(asset_match.group(0))
+    assert bundle_res.status_code == 200
+    assert "/api/sync/backfill" in bundle_res.text
 
     res = client.post("/api/sync/backfill", json={})
     assert res.status_code == 200
