@@ -6,6 +6,7 @@
 
 ## 2026-12-03
 
+- **API 服务模块化与架构文档同步**：将 `api/app.py`（868 行、47 个端点）拆分为 `schemas.py`、`deps.py`（`AppContainer` + `Depends` 注入）及 5 个业务 `APIRouter`（`sync` / `screening` / `stocks` / `commodities` / `lab`），同步更新 `docs/ARCHITECTURE.md` 目录与前端托管说明。
 - **存储层按领域 Mixin 拆分**：将 `storage/repository.py`（1,755 行）拆分为 `schemas.py`、`base.py`（`StorageBase`）、`stock_mixin.py`（`StockStorageMixin`）、`commodity_mixin.py`（`CommodityStorageMixin`）与 `meta_mixin.py`（`MetaStorageMixin`），由 `MarketRepository` 统一门面组合并保持全仓接口零改动兼容。
 - **前端单源收敛与演进优先级规划**：删除手写 `static/index.html` 双端维护负担，新增 `scripts/build_web.sh` 并将 `web/`（React + TypeScript + ECharts）构建产物统一输出至 `src/quant4me/api/static/`；在 `docs/ROADMAP.md` 明确近期落地优先级（第一优先级 15:35 盘后自动同步+选股+飞书/企微推送，第二优先级二期 ML 因子排序管线），并清理工作区实验残留与忽略 `uv.lock`。
 - **全仓 Python 源码与测试补齐中英双语注释**：为 `src/quant4me/`（64 个受控模块）与 `tests/`（14 个测试文件）全部补齐模块级核心作用注释、类与关键属性说明、函数/方法 Docstring 及英译中行内注释，全量 49 项测试全部通过。

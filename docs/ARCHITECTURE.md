@@ -15,7 +15,7 @@
 | **3. 数据源架构** | **多平台免注册聚合主备链**（东财/新浪/腾讯/BaoStock）+ 本地 **Seed 演示模拟器** | 标准 `DataProvider` 接口与依赖注入，支持 `provider_priority` 动态配置与无缝接入 Tushare / QMT |
 | **4. 策略开发模式** | **Python 向量化算子插件 + DuckDB 参数预设**（支持目录自动扫描发现） | 多人协作新增策略只需 1 个 `.py` 文件，前端自动根据 Pydantic `ParamModel` Schema 渲染调参表单 |
 | **5. 交付形态** | **Web 可视化看板 + CLI 命令行 + 历史信号后验评估闭环** | 预留飞书/企微/Webhook 盘后自动推送通道 |
-| **6. 前后端与部署** | `FastAPI` 独立服务 + 零构建内置看板 + 可选独立 `React/Vite/ECharts` SPA | 纯 REST 接口解耦；WSL2 支持 IPv4 + IPv6 双栈访问 |
+| **6. 前后端与部署** | `FastAPI` 模块化服务 + `web/src/` 单源编译输出至 `api/static/` | 纯 REST 接口解耦；免 Node 开箱即用；WSL2 支持 IPv4 + IPv6 双栈访问 |
 | **7. A股业务默认口径** | **全 A 股扫描（含双创/北交/ST/次新，仅默认剔除停牌）**；默认**原始成交手数**比值；默认**最近 1 年（可选半年~5年/自定义区间）双向差量补数与断点续传** | 板块、ST、上市天数、成交额/换手率、不复权/前复权均支持面板热切换 |
 
 ---
@@ -27,9 +27,9 @@
 ```mermaid
 flowchart TB
     subgraph L6["L6 服务与交互层 (api / cli / web)"]
-        API["FastAPI REST 服务与静态托管"]
-        UI_Builtin["零构建内置看板 (static/index.html)"]
-        UI_React["React + ECharts 前端工程 (web/)"]
+        API["FastAPI 模块化服务 (routers + schemas + deps)"]
+        UI_Static["内置预编译静态 SPA (api/static/)"]
+        UI_React["React + ECharts 前端源码工程 (web/src/)"]
         CLI["quant4me CLI 命令行工具"]
     end
 
@@ -164,7 +164,8 @@ quant4me/
 │   ├── STRATEGY_GUIDE.md           # 选股策略开发实战指南 (WebUI 预设 + Python 插件用例)
 │   └── ROADMAP.md                  # 后续开发方向与架构扩展指南
 ├── scripts/
-│   └── start.sh                    # WSL2 双栈一键启动脚本
+│   ├── start.sh                    # WSL2 双栈一键启动脚本
+│   └── build_web.sh                # 将 web/src 编译输出至 src/quant4me/api/static/
 ├── src/quant4me/
 │   ├── __init__.py
 │   ├── config.py                   # 配置读取与路径解析
@@ -184,7 +185,12 @@ quant4me/
 │   │   ├── baostock_provider.py    # BaoStock 稳定列表/历史兜底（含 query_adjust_factor 真实复权因子）
 │   │   └── composite.py            # 主备路由聚合器 (支持注入与 priority 排序)
 │   ├── storage/
-│   │   └── repository.py           # DuckDB + Parquet 原子仓库、动态前复权、center_date 窗口K线(含BOLL/MACD/RSI/KDJ)查询
+│   │   ├── schemas.py              # Parquet 6 张核心表的列类型 Schema 字典
+│   │   ├── base.py                 # StorageBase 底座（目录初始化、RLock、DuckDB 建表与原子写盘）
+│   │   ├── stock_mixin.py          # 股票元数据、日线 K 线、估值与市场指数存储 Mixin
+│   │   ├── commodity_mixin.py      # 大宗商品行情、价差配方与股商映射存储 Mixin
+│   │   ├── meta_mixin.py           # 同步水位线、调参预设、选股历史、清理与快照运维 Mixin
+│   │   └── repository.py           # MarketRepository 统一组合门面（零改动兼容全仓调用）
 │   ├── universe/
 │   │   └── filter.py               # 股票池过滤 (板块 / ST / 次新 / 停牌)
 │   ├── factors/
@@ -221,14 +227,17 @@ quant4me/
 │   │   ├── screen_service.py       # 盘后单日选股执行器
 │   │   └── exporter.py             # UTF-8 BOM CSV & 通达信代码清单导出
 │   └── api/
-│       ├── app.py                  # FastAPI REST 服务 + 静态 SPA / 内置看板托管
-│       └── static/index.html       # 零构建自包含 Web 看板 (Canvas K线与共享参数面板)
+│       ├── app.py                  # FastAPI 应用工厂、生命周期与静态 SPA 托管组装
+│       ├── deps.py                 # AppContainer 依赖容器与 get_container 注入函数
+│       ├── schemas.py              # REST API 请求 Pydantic 模型定义
+│       ├── routers/                # 按业务拆分的 5 个 APIRouter（sync/screening/stocks/commodities/lab）
+│       └── static/                 # 由 web/src 编译生成的静态前端产物（免 Node 开箱即用）
 ├── tests/                          # 单元测试与全链路集成测试
 │   ├── test_universe.py
 │   ├── test_volume_surge.py
 │   ├── test_evaluator.py
 │   └── test_api_and_ui.py
-└── web/                            # 可选独立 React 18 + TypeScript + Vite + ECharts 前端工程
+└── web/                            # React 18 + TypeScript + Vite + ECharts 单源前端工程
 ```
 
 ---
@@ -276,4 +285,4 @@ quant4me/
 1. **原始行情 + 动态前复权与多周期重采样分离**：如果直接落库“前复权价格”，每次公司分红送转都需要重新洗刷全量历史数据。本框架落库不复权原始 OHLCV 与 `adj_factor`，在 `MarketRepository.get_stock_kline(adjust="qfq")` 或非日线多周期重采样（`core/resample.py` 支持 `day/week/month/quarter/year`）时以最新复权因子先动态折算再聚合真实成交量/额，保留最新未完结周期并支持选股与历史信号评估全链路复用。
 2. **活跃交易日对齐（停牌 Immune）**：在 `evaluate_anchor_followup` 中，先剔除 `is_suspended=True` 或 `volume <= 0` 的停牌日再做 `.shift(offset).over("symbol")`，既防止了 `T` 日成交量为 0 导致的除零异常，又确保 `T+1 / T+2` 严格按**真实活跃交易日**偏移。
 3. **原子落盘并发安全**：`MarketRepository` 通过 `threading.RLock` 保护写入，先写 `.parquet.tmp` 再调用 `os.replace` 原子替换，防止后台渐进同步过程中并发读库读取到半成品文件。
-4. **双模前端与 WSL2 双栈监听**：服务默认通过 `uvicorn.Server.run(sockets=[s4, s6])` 同时绑定 IPv4 `0.0.0.0` 与 IPv6 `[::]`，确保 Windows 浏览器访问 `localhost`、`127.0.0.1` 或 WSL2 直连 IP 均能正常响应；同时优先挂载 `web/dist`（如已编译），否则无缝降级为内置零构建看板 `api/static/index.html`。
+4. **单源静态前端与 WSL2 双栈监听**：服务默认通过 `uvicorn.Server.run(sockets=[s4, s6])` 同时绑定 IPv4 `0.0.0.0` 与 IPv6 `[::]`，确保 Windows 浏览器访问 `localhost`、`127.0.0.1` 或 WSL2 直连 IP 均能正常响应；前端统一在 `web/src/` 开发，通过 `./scripts/build_web.sh` 编译输出至 `api/static/` 随版本分发（保留对 `web/dist` 的向后优先挂载兼容）。
