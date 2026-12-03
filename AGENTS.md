@@ -15,6 +15,8 @@
    策略 `scan_signals_df` 中绝对禁止出现负偏移（如 `shift(-k)`）；未来收益统计统一由 `SignalEvaluator` 计算。
 4. **A股视觉规范**：
    所有前端展示与 K 线图表严格遵循 **红涨（`#ef4444`）绿跌（`#22c55e`）**。
+5. **中英双语代码注释规范**：
+   所有新增或修改的代码文件，其模块/类/函数 Docstring 及关键行内注释统一采用 **中英双语（中文 / English）** 编写，便于双语阅读与维护。
 
 ---
 
@@ -46,8 +48,8 @@
 
 1. **检查工作区状态**：
    运行 `git status` 与 `git diff`，确认只暂存受控源码、配置、文档与测试文件；**严禁提交** `data/`、`.venv/`、`node_modules/`、`web/dist/`、密钥或临时调试文件。
-2. **规范化提交（Conventional Commits）**：
-   使用清晰的前缀提交：`feat:`、`fix:`、`docs:`、`refactor:`、`test:`、`chore:`。
+2. **规范化中英双语提交（Bilingual Conventional Commits）**：
+   使用清晰的前缀提交：`feat:`、`fix:`、`docs:`、`refactor:`、`test:`、`chore:`，提交信息（标题或正文）需包含 **中英双语说明**（例如 `feat: add FactorEngine / 新增五大类 OHLCV 因子引擎`）。
 3. **自动推送远程**：
    在当前所在分支执行 `git push`（**严禁使用 `--force` 强推**）。
 4. **例外处理**：

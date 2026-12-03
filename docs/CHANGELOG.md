@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-03
+
+- **新增中英双语代码注释与 Commit 信息规范**：在 [AGENTS.md](../AGENTS.md) 固化“所有新增/修改代码注释（含 Docstring 与关键行内注释）及 Git Commit 提交信息均采用中英双语”的协作约定。
+
 ## 2026-12-02
 
 - **约定目录自动重启与本地规则解析优化**：`quant4me serve --reload` 与 `./scripts/start.sh`（默认 `QUANT4ME_RELOAD=1`）支持按约定目录（`src/quant4me` 与 `configs`，监听 `*.py`/`*.yaml`/`*.html`）热重启双栈服务，排除 `data/` 与 `lab_strategies/` 避免同步误中断；优化 `LocalRuleAdapter` 对「收盘红」「最近N天」及 `T-1` 量比倍数的提取。
