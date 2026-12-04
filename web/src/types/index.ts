@@ -208,6 +208,17 @@ export interface StorageQuality {
   truncated_count: number;
   ohlc_anomalies: number;
   pct_chg_anomalies: number;
+  false_adj_jump_stocks?: number;
+  false_adj_jump_rows?: number;
+  unadjusted_exdiv_stocks?: number;
+  zero_turnover_stocks?: number;
+  zero_turnover_rows?: number;
+  latest_trade_date?: string | null;
+  latest_date_stocks?: number;
+  missing_latest_stocks?: number;
+  latest_coverage_pct?: number;
+  cross_section_incomplete?: boolean;
+  repair_needed_count?: number;
   source_breakdown: Record<string, number>;
   is_clean: boolean;
 }

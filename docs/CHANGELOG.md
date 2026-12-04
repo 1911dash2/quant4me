@@ -4,6 +4,13 @@
 
 ---
 
+## 2026-12-04
+
+- **四层行情数据质量保障体系与定向修复**：
+  1. 重构 `EastmoneyProvider`（单次 `fqt=0` 标准等比复权校准 + 软限流空包拦截）、`BaoStockProvider`（全局长连接复用），将默认数据源收敛为 `eastmoney -> baostock`（并发 `6`）并在 `CompositeProvider` 增加活跃日零换手与涨跌幅一致性强拦截。
+  2. 新增 `sanitize_bars_adj_factor`（消除无除权跨源跳变与算术复权漂移，接入 `upsert_daily_bars` 增量缝合、`resample.py` 前复权看盘与 `FactorEngine`）。
+  3. 升级六维全库质量审计（新增虚假复权跳变、除权漏复权、零换手率与最新日截面覆盖度）、`sync_repair` / `POST /api/sync/repair` / `quant4me check-data --repair` 定向自愈、`snapshot export --strict` 门禁及 Web 全局软告警条。
+
 ## 2026-12-03
 
 - **API 服务模块化与架构文档同步**：将 `api/app.py`（868 行、47 个端点）拆分为 `schemas.py`、`deps.py`（`AppContainer` + `Depends` 注入）及 5 个业务 `APIRouter`（`sync` / `screening` / `stocks` / `commodities` / `lab`），同步更新 `docs/ARCHITECTURE.md` 目录与前端托管说明。

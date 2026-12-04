@@ -64,7 +64,7 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
     }
   };
 
-  const handleStart = async (mode: "symbols" | "sample" | "backfill" | "progressive") => {
+  const handleStart = async (mode: "symbols" | "sample" | "backfill" | "progressive" | "repair") => {
     setErrMsg(null);
     try {
       const symbols =
@@ -79,7 +79,7 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
         mode,
         symbols,
         sample_size: sampleSize,
-        years: parsedYears,
+        years: mode === "repair" && windowPreset === "1" ? 3 : parsedYears,
         start_date: isCustom ? startDate || null : null,
         end_date: isCustom ? endDate || null : null,
       });
@@ -148,33 +148,71 @@ export const DataHubPage: React.FC<Props> = ({ summary, onDataUpdated }) => {
 
       {/* Data Quality Audit Card */}
       {quality && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-xs">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <ShieldCheck className={`h-4 w-4 ${quality.is_clean ? "text-emerald-400" : "text-amber-400"}`} />
-            <span className={`rounded px-2 py-0.5 font-semibold ${quality.is_clean ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>
-              {quality.is_clean ? "数据纯净" : "存在待清理项"}
-            </span>
-            <span className="text-slate-300">
-              演示: <b>{quality.seed_stocks}</b> 只 · 残缺(≤5条): <b>{quality.truncated_count}</b> 只 · OHLC异常: <b>{quality.ohlc_anomalies}</b> · 涨跌幅偏差: <b>{quality.pct_chg_anomalies}</b>
-            </span>
+        <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-900/90 px-4 py-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <ShieldCheck className={`h-4 w-4 ${quality.is_clean ? "text-emerald-400" : "text-amber-400"}`} />
+              <span className={`rounded px-2 py-0.5 font-semibold ${quality.is_clean ? "bg-emerald-500/20 text-emerald-300" : "bg-amber-500/20 text-amber-300"}`}>
+                {quality.is_clean ? "六维体检通过" : "存在质量待修复项"}
+              </span>
+              <span className="text-slate-300">
+                演示: <b>{quality.seed_stocks}</b> 只 · 残缺(≤5条): <b>{quality.truncated_count}</b> 只 · OHLC异常: <b>{quality.ohlc_anomalies}</b> · 涨跌幅偏差: <b>{quality.pct_chg_anomalies}</b>
+              </span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {(quality.repair_needed_count ?? 0) > 0 && (
+                <button
+                  type="button"
+                  disabled={busyClean || status?.running}
+                  onClick={() => handleStart("repair")}
+                  className="rounded-lg bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-500 disabled:opacity-50"
+                >
+                  一键定向重拉修复 ({quality.repair_needed_count}只)
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={busyClean || status?.running}
+                onClick={async () => {
+                  setBusyClean(true);
+                  try {
+                    const res = await api.cleanStorage();
+                    setQuality(res.quality);
+                    onDataUpdated();
+                  } finally {
+                    setBusyClean(false);
+                  }
+                }}
+                className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+              >
+                {busyClean ? "校准清理中..." : "清理演示/原地校准复权"}
+              </button>
+            </div>
           </div>
-          <button
-            type="button"
-            disabled={busyClean || status?.running}
-            onClick={async () => {
-              setBusyClean(true);
-              try {
-                const res = await api.cleanStorage();
-                setQuality(res.quality);
-                onDataUpdated();
-              } finally {
-                setBusyClean(false);
-              }
-            }}
-            className="rounded-lg bg-amber-600 px-3 py-1.5 font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
-          >
-            {busyClean ? "清理中..." : "清理演示/残缺数据"}
-          </button>
+
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-slate-800/80 pt-2 text-[11px] text-slate-400">
+            <span>
+              复权跳变: <b className={(quality.false_adj_jump_stocks ?? 0) > 0 ? "text-amber-300" : "text-slate-200"}>{quality.false_adj_jump_stocks ?? 0}</b> 只
+            </span>
+            <span>
+              除权漏复权: <b className={(quality.unadjusted_exdiv_stocks ?? 0) > 0 ? "text-amber-300" : "text-slate-200"}>{quality.unadjusted_exdiv_stocks ?? 0}</b> 只
+            </span>
+            <span>
+              零换手率: <b className={(quality.zero_turnover_stocks ?? 0) > 0 ? "text-amber-300" : "text-slate-200"}>{quality.zero_turnover_stocks ?? 0}</b> 只
+            </span>
+            <span>
+              最新日 ({quality.latest_trade_date || "-"}) 覆盖率:{" "}
+              <b className={quality.cross_section_incomplete ? "text-amber-300" : "text-emerald-300"}>
+                {quality.latest_coverage_pct ?? 100}%
+              </b>
+              {" "}({quality.latest_date_stocks ?? 0}/{quality.total_stocks})
+            </span>
+            {Object.keys(quality.source_breakdown || {}).length > 0 && (
+              <span className="ml-auto font-mono text-slate-500">
+                源分布: {Object.entries(quality.source_breakdown).map(([k, v]) => `${k}=${v}`).join(" · ")}
+              </span>
+            )}
+          </div>
         </div>
       )}
 

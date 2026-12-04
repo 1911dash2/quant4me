@@ -22,6 +22,7 @@ from quant4me.pipelines.snapshot_service import (
 from quant4me.providers.base import DataProvider
 from quant4me.providers.composite import CompositeProvider
 from quant4me.providers.seed import SeedDataProvider
+from quant4me.providers.validator import collect_repair_targets
 from quant4me.storage.repository import MarketRepository
 
 
@@ -286,6 +287,74 @@ class DataSyncService:
         )
         return self.get_status()
 
+    async def sync_repair(
+        self,
+        years: float = 3.0,
+        start_date: str | dt.date | None = None,
+        end_date: str | dt.date | None = None,
+    ) -> SyncStatus:
+        """校准本地复权断层并对异常换手率/漏复权/截面缺失股票执行定向重拉修复 / Calibrate local adj_factor seams and run targeted re-sync for anomalous/gapped stocks."""
+        self._purge_seed_before_live_sync()
+        self.repo.repair_local_adj_factors()
+
+        w_start, w_end = resolve_sync_window(years=years, start_date=start_date, end_date=end_date)
+        eff_end = _roll_backward_weekday(w_end)
+        eff_start = _roll_forward_weekday(w_start)
+
+        audit = collect_repair_targets(self.repo)
+        full_syms: list[str] = list(audit.get("full_resync_symbols") or [])
+        gap_syms: list[str] = list(audit.get("gap_fill_symbols") or [])
+
+        stocks_df = self.repo.load_stocks()
+        list_date_map: dict[str, str | None] = {}
+        if not stocks_df.is_empty():
+            for r in stocks_df.select(["symbol", "list_date"]).iter_rows(named=True):
+                list_date_map[r["symbol"]] = r["list_date"]
+
+        plans: list[tuple[str, list[tuple[dt.date, dt.date]]]] = []
+        for sym in full_syms:
+            s_start = eff_start
+            ipo_dt = _parse_optional_date(list_date_map.get(sym))
+            if ipo_dt is not None:
+                if ipo_dt > eff_end:
+                    continue
+                if ipo_dt > s_start:
+                    s_start = _roll_forward_weekday(ipo_dt)
+            if s_start <= eff_end:
+                plans.append((sym, [(s_start, eff_end)]))
+
+        if gap_syms:
+            gap_plans, _ = self._build_plans_for_symbols(gap_syms, w_start, w_end)
+            plans.extend(gap_plans)
+
+        if not plans:
+            self.status = SyncStatus(
+                running=False,
+                mode="repair",
+                completed=0,
+                total=0,
+                message="本地行情已通过全部 6 维质量校验，无需修复。",
+            )
+            return self.get_status()
+
+        self.status = SyncStatus(
+            running=True,
+            mode="repair",
+            completed=0,
+            total=len(plans),
+            message=(
+                f"正在定向修复 {len(plans)} 只异常/缺口股票 "
+                f"（整段重拉 {len(full_syms)} 只，最新补缺 {len(gap_syms)} 只）..."
+            ),
+            errors=[],
+        )
+        await self._sync_symbol_plans(
+            plans,
+            mode="repair",
+            window_label=f"质量修复 {w_start}~{w_end}",
+        )
+        return self.get_status()
+
     async def sync_symbols(
         self,
         symbols: list[str],
@@ -418,6 +487,10 @@ class DataSyncService:
                     )
                 elif mode == "backfill":
                     await self.sync_backfill(
+                        years=years, start_date=start_date, end_date=end_date
+                    )
+                elif mode == "repair":
+                    await self.sync_repair(
                         years=years, start_date=start_date, end_date=end_date
                     )
                 elif mode == "progressive":

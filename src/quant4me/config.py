@@ -30,12 +30,12 @@ class SyncSettings(BaseModel):
     """行情数据同步与快照配置 / Market data synchronization and snapshot configuration."""
 
     default_years: float = 1.0
-    concurrency: int = 14
+    concurrency: int = 6
     chunk_size: int = 200
     auto_load_snapshot_on_startup: bool = False
     snapshot_url: str = DEFAULT_SNAPSHOT_URL
     provider_priority: list[str] = Field(
-        default_factory=lambda: ["eastmoney", "sina", "tencent"]
+        default_factory=lambda: ["eastmoney", "baostock"]
     )
 
 

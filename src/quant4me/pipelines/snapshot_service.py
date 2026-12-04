@@ -21,6 +21,7 @@ from typing import Any
 import polars as pl
 
 from quant4me.providers.http_client import create_ipv4_client
+from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository, STOCKS_SCHEMA
 
 SNAPSHOT_FILENAME = "quant4me-data-snapshot.tar.gz"
@@ -36,12 +37,28 @@ _ALLOWED_ARCHIVE_FILES = {
 def export_snapshot_archive(
     repo: MarketRepository,
     output_path: Path | None = None,
+    strict_quality: bool = False,
 ) -> dict[str, Any]:
     """将本地清洗后的真实股票与可选大宗商品日线数据导出为压缩 tar.gz 快照包 / Export clean real stocks/bars (and optional commodities) into a compressed tar.gz."""
     repo.clean_invalid_and_seed_data(purge_seed=True, purge_truncated_max_bars=0)
     summary = repo.get_storage_summary()
     if summary["synced_stocks"] <= 0 or not repo.bars_path.exists():
         raise ValueError("本地暂无可导出的真实日线数据，请先同步行情")
+
+    if strict_quality:
+        quality = audit_repository_quality(repo)
+        max_zero_turn = max(50, int(quality["total_stocks"] * 0.05))
+        if (
+            quality["false_adj_jump_stocks"] > 0
+            or quality["ohlc_anomalies"] > 0
+            or quality["zero_turnover_stocks"] > max_zero_turn
+        ):
+            raise ValueError(
+                "严格质量门禁未通过，拒绝导出快照："
+                f"虚假复权跳变={quality['false_adj_jump_stocks']}只, "
+                f"OHLC异常={quality['ohlc_anomalies']}条, "
+                f"零换手={quality['zero_turnover_stocks']}只"
+            )
 
     state_map = repo.get_sync_state_map()
     comm_summary = repo.get_commodity_storage_summary()

@@ -10,6 +10,7 @@ from quant4me.core.indicators import (
     with_macd_cols,
     with_rsi_col,
 )
+from quant4me.core.resample import sanitize_bars_adj_factor
 
 
 def ma_expr(field: str = "close", window: int = 20) -> pl.Expr:
@@ -154,9 +155,23 @@ def ensure_qfq_price_cols(df: pl.DataFrame, adjust_prices: bool = True) -> pl.Da
             ]
         )
     if adjust_prices and "adj_factor" in df.columns:
-        cur_adj = pl.col("adj_factor").cast(pl.Float64).fill_null(1.0)
+        sanitized = sanitize_bars_adj_factor(df)
+        clean_adj_series = sanitized["adj_factor"].cast(pl.Float64).fill_null(1.0)
+        work_df = df.with_columns(clean_adj_series.alias("_sanitized_adj"))
+        cur_adj = pl.col("_sanitized_adj")
         latest_adj = cur_adj.last().over("symbol")
         scale = pl.when((latest_adj > 0) & (cur_adj > 0)).then(cur_adj / latest_adj).otherwise(1.0)
+        return (
+            work_df.with_columns(
+                [
+                    (pl.col("open").cast(pl.Float64) * scale).alias("qfq_open"),
+                    (pl.col("high").cast(pl.Float64) * scale).alias("qfq_high"),
+                    (pl.col("low").cast(pl.Float64) * scale).alias("qfq_low"),
+                    (pl.col("close").cast(pl.Float64) * scale).alias("qfq_close"),
+                ]
+            )
+            .drop("_sanitized_adj")
+        )
     else:
         scale = pl.lit(1.0).cast(pl.Float64)
     return df.with_columns(

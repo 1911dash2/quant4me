@@ -31,8 +31,109 @@ def period_bucket_start(d: dt.date, period: KlinePeriod) -> dt.date:
     return d
 
 
+def sanitize_bars_adj_factor(df: pl.DataFrame) -> pl.DataFrame:
+    """校准日线复权因子，消除无除权跨源跳变与算术复权抖动，并补齐漏记的明显除权缺口 / Sanitize daily adj_factor to remove false cross-source jumps and arithmetic drift while preserving/repairing true ex-dividend splits."""
+    required = {"symbol", "trade_date", "adj_factor", "pre_close", "close", "volume"}
+    if df.is_empty() or not required.issubset(set(df.columns)):
+        return df
+
+    indexed = df.with_row_index("_row_idx")
+    active_filter = pl.col("volume").cast(pl.Float64) > 0
+    if "is_suspended" in df.columns:
+        active_filter = (~pl.col("is_suspended").fill_null(False)) & active_filter
+
+    active = (
+        indexed.filter(active_filter)
+        .sort(["symbol", "trade_date"])
+        .with_columns(
+            [
+                pl.col("close").cast(pl.Float64).shift(1).over("symbol").alias("_prev_c"),
+                pl.col("adj_factor")
+                .cast(pl.Float64)
+                .fill_null(1.0)
+                .shift(1)
+                .over("symbol")
+                .alias("_prev_adj"),
+                pl.col("adj_factor").cast(pl.Float64).fill_null(1.0).alias("_cur_adj"),
+                pl.col("pre_close").cast(pl.Float64).alias("_pc"),
+            ]
+        )
+        .with_columns(
+            [
+                pl.when(
+                    pl.col("_prev_adj").is_not_null()
+                    & (pl.col("_prev_adj") > 0)
+                    & (pl.col("_cur_adj") > 0)
+                )
+                .then(pl.col("_cur_adj") / pl.col("_prev_adj"))
+                .otherwise(1.0)
+                .alias("_raw_step"),
+                pl.when(
+                    pl.col("_prev_c").is_not_null()
+                    & (pl.col("_prev_c") > 0)
+                    & (pl.col("_pc") > 0)
+                )
+                .then(pl.col("_prev_c") / pl.col("_pc"))
+                .otherwise(1.0)
+                .alias("_price_step"),
+                (
+                    pl.col("_prev_c").is_not_null()
+                    & (pl.col("_prev_c") > 0)
+                    & (pl.col("_pc") > 0)
+                    & ((pl.col("_pc") - pl.col("_prev_c")).abs() >= 0.01)
+                    & (((pl.col("_prev_c") / pl.col("_pc")) - 1.0).abs() >= 0.003)
+                ).alias("_has_exdiv"),
+            ]
+        )
+        .with_columns(
+            pl.when(pl.col("_prev_adj").is_null())
+            .then(1.0)
+            .when((pl.col("_raw_step") - 1.0).abs() < 1e-6)
+            .then(
+                pl.when(
+                    pl.col("_has_exdiv")
+                    & ((pl.col("_price_step") - 1.0).abs() >= 0.03)
+                )
+                .then(pl.col("_price_step"))
+                .otherwise(1.0)
+            )
+            .otherwise(
+                pl.when(~pl.col("_has_exdiv"))
+                .then(1.0)
+                .when(((pl.col("_raw_step") / pl.col("_price_step")) - 1.0).abs() <= 0.10)
+                .then(pl.col("_raw_step"))
+                .otherwise(pl.col("_price_step"))
+            )
+            .alias("_eff_step")
+        )
+        .with_columns(
+            pl.col("_eff_step").cum_prod().over("symbol").round(6).alias("_clean_adj")
+        )
+        .select(["_row_idx", "_clean_adj"])
+    )
+
+    if active.is_empty():
+        return df
+
+    return (
+        indexed.join(active, on="_row_idx", how="left")
+        .sort(["symbol", "trade_date"])
+        .with_columns(
+            pl.col("_clean_adj")
+            .forward_fill()
+            .backward_fill()
+            .over("symbol")
+            .fill_null(1.0)
+            .alias("adj_factor")
+        )
+        .sort("_row_idx")
+        .drop(["_row_idx", "_clean_adj"])
+    )
+
+
 def _apply_qfq(df: pl.DataFrame, include_pre_close: bool = True) -> pl.DataFrame:
     """按标的内最新复权因子将 OHLC（及可选 pre_close）转换为前复权价格 / Adjust OHLC (and optionally pre_close) to forward-adjusted prices within each symbol."""
+    df = sanitize_bars_adj_factor(df)
     latest_adj = pl.col("adj_factor").fill_null(1.0).last().over("symbol")
     cur_adj = pl.col("adj_factor").fill_null(1.0)
     factor_expr = pl.when(latest_adj > 0).then(cur_adj / latest_adj).otherwise(1.0)

@@ -15,6 +15,7 @@ import duckdb
 import polars as pl
 
 from quant4me.core.models import StrategyContext
+from quant4me.core.resample import sanitize_bars_adj_factor
 
 
 class MetaStorageMixin:
@@ -105,11 +106,38 @@ class MetaStorageMixin:
                     with duckdb.connect(str(self.duckdb_path)) as con:
                         con.execute("DELETE FROM index_sync_state WHERE source = 'seed'")
 
+            repaired = self.repair_local_adj_factors()
+
             return {
                 "removed_seed_symbols": len(seed_remove),
                 "removed_truncated_symbols": len(truncated_remove),
                 "removed_bars": int(removed_bars),
                 "removed_seed_commodity_bars": int(removed_seed_commodity_bars),
+                **repaired,
+            }
+
+    def repair_local_adj_factors(self) -> dict[str, int]:
+        """原地校准本地行情中的无除权虚假复权跳变与漏复权缺口 / Repair false adj_factor jumps and unadjusted ex-dividend gaps in-place."""
+        with self._lock:
+            if not self.bars_path.exists():
+                return {"repaired_adj_stocks": 0, "repaired_adj_rows": 0}
+            existing = pl.read_parquet(self.bars_path)
+            if existing.is_empty():
+                return {"repaired_adj_stocks": 0, "repaired_adj_rows": 0}
+            sanitized = sanitize_bars_adj_factor(existing)
+            diff_df = (
+                existing.select(["symbol", pl.col("adj_factor").alias("_old_adj")])
+                .with_columns(sanitized["adj_factor"].alias("_new_adj"))
+                .filter((pl.col("_old_adj") - pl.col("_new_adj")).abs() > 1e-4)
+            )
+            if diff_df.is_empty():
+                return {"repaired_adj_stocks": 0, "repaired_adj_rows": 0}
+            repaired_stocks = int(diff_df["symbol"].n_unique())
+            repaired_rows = int(diff_df.height)
+            self._atomic_write_parquet(sanitized, self.bars_path)
+            return {
+                "repaired_adj_stocks": repaired_stocks,
+                "repaired_adj_rows": repaired_rows,
             }
 
     def get_synced_symbols(self) -> set[str]:

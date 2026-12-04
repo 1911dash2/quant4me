@@ -42,17 +42,15 @@ jobs:
         run: |
           .venv/bin/python3 - <<'PY'
           import asyncio, datetime as dt, os
+          from quant4me.providers.baostock_provider import BaoStockProvider
           from quant4me.providers.eastmoney import EastmoneyProvider
-          from quant4me.providers.sina import SinaProvider
-          from quant4me.providers.tencent import TencentProvider
 
           async def probe():
               start = dt.date(2025, 1, 1)
               end = dt.date.today()
               candidates = [
-                  ("eastmoney", EastmoneyProvider(timeout=4.0)),
-                  ("tencent", TencentProvider(timeout=5.0)),
-                  ("sina", SinaProvider(timeout=5.0)),
+                  ("eastmoney", EastmoneyProvider(timeout=6.0)),
+                  ("baostock", BaoStockProvider()),
               ]
               healthy = []
               for name, prov in candidates:
@@ -63,12 +61,12 @@ jobs:
                           healthy.append(name)
                   except Exception as exc:
                       print(f"probe {name}: failed ({type(exc).__name__}: {exc})")
-              prio = healthy if healthy else ["sina", "tencent", "eastmoney"]
+              prio = healthy if healthy else ["baostock", "eastmoney"]
               env_file = os.environ.get("GITHUB_ENV")
               if env_file:
                   with open(env_file, "a", encoding="utf-8") as f:
                       f.write(f"QUANT4ME_PROVIDER_PRIORITY={','.join(prio)}\n")
-                      f.write("QUANT4ME_SYNC_CONCURRENCY=16\n")
+                      f.write("QUANT4ME_SYNC_CONCURRENCY=6\n")
               print("Selected provider_priority:", prio)
 
           asyncio.run(probe())
@@ -79,7 +77,7 @@ jobs:
           YEARS="${{ inputs.years || '3' }}"
           .venv/bin/quant4me sync --progressive --years "$YEARS"
           .venv/bin/quant4me check-data --clean
-          .venv/bin/quant4me snapshot export --output data/snapshots/quant4me-data-snapshot.tar.gz
+          .venv/bin/quant4me snapshot export --strict --output data/snapshots/quant4me-data-snapshot.tar.gz
 
           .venv/bin/python3 - <<'PY'
           import json, tarfile

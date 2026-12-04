@@ -147,7 +147,7 @@ export const api = {
   loadSeed: (years = 3) =>
     request<SyncStatus>(`/api/sync/seed?years=${years}`, { method: "POST" }),
   startSync: (body: {
-    mode: "symbols" | "sample" | "backfill" | "progressive";
+    mode: "symbols" | "sample" | "backfill" | "progressive" | "repair";
     symbols?: string[];
     sample_size?: number;
     years?: number;
@@ -158,6 +158,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+  repairStorage: (years = 3) =>
+    request<SyncStatus>(`/api/sync/repair?years=${years}`, { method: "POST" }),
   startBackfill: (body: {
     years?: number;
     start_date?: string | null;

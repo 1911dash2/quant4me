@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { Activity, BarChart3, Database, Filter, FlaskConical, Sparkles } from "lucide-react";
+import { Activity, AlertTriangle, BarChart3, Database, Filter, FlaskConical, Sparkles } from "lucide-react";
 import { api } from "./api/client";
 import type {
   ScreenResponse,
+  StorageQuality,
   StorageSummary,
   StrategyMeta,
   StrategyPreset,
@@ -41,6 +42,8 @@ export const App: React.FC = () => {
   const [screenStartDate, setScreenStartDate] = useState("");
   const [screenEndDate, setScreenEndDate] = useState("");
   const [summary, setSummary] = useState<StorageSummary | null>(null);
+  const [quality, setQuality] = useState<StorageQuality | null>(null);
+  const [startingRepair, setStartingRepair] = useState(false);
   const [screenResult, setScreenResult] = useState<ScreenResponse | null>(null);
   const [runningScreen, setRunningScreen] = useState(false);
   const [savingPreset, setSavingPreset] = useState(false);
@@ -54,9 +57,14 @@ export const App: React.FC = () => {
 
   const refreshMarketMeta = async () => {
     try {
-      const [sum, td] = await Promise.all([api.getStorageSummary(), api.getTradeDates()]);
+      const [sum, td, q] = await Promise.all([
+        api.getStorageSummary(),
+        api.getTradeDates(),
+        api.getStorageQuality(),
+      ]);
       setSummary(sum);
       setTradeDates(td.dates);
+      setQuality(q);
       if (!targetDate && td.latest) {
         setTargetDate(td.latest);
       }
@@ -76,12 +84,18 @@ export const App: React.FC = () => {
   };
 
   useEffect(() => {
-    Promise.all([api.getStrategies(), api.getStorageSummary(), api.getTradeDates()])
-      .then(([stData, sum, td]) => {
+    Promise.all([
+      api.getStrategies(),
+      api.getStorageSummary(),
+      api.getTradeDates(),
+      api.getStorageQuality().catch(() => null),
+    ])
+      .then(([stData, sum, td, q]) => {
         setStrategies(stData.strategies);
         setPresets(stData.presets);
         setSummary(sum);
         setTradeDates(td.dates);
+        if (q) setQuality(q);
         const latest = td.latest || "";
         setTargetDate(latest);
 
@@ -322,6 +336,51 @@ export const App: React.FC = () => {
       )}
 
       <main className="mx-auto max-w-[1440px] px-5 py-5">
+        {tab !== "data" &&
+          quality &&
+          !quality.is_clean &&
+          quality.seed_stocks === 0 &&
+          (quality.repair_needed_count ?? 0) > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-700/60 bg-amber-950/35 px-4 py-2.5 text-xs text-amber-200">
+              <div className="flex flex-wrap items-center gap-2">
+                <AlertTriangle className="h-4 w-4 shrink-0 text-amber-400" />
+                <span>
+                  检测到本地行情存在质量待修复项（复权跳变 <b>{quality.false_adj_jump_stocks ?? 0}</b> 只 ·
+                  零换手率 <b>{quality.zero_turnover_stocks ?? 0}</b> 只 ·
+                  最新日缺口 <b>{quality.missing_latest_stocks ?? 0}</b> 只），可能影响前复权指标与换手率筛选。
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={startingRepair}
+                  onClick={async () => {
+                    setStartingRepair(true);
+                    try {
+                      await api.repairStorage(3);
+                      showToast("已启动后台异常股票定向重拉修复，可前往数据中心查看进度");
+                      setTab("data");
+                    } catch (err) {
+                      showToast(`启动修复失败: ${err instanceof Error ? err.message : String(err)}`);
+                    } finally {
+                      setStartingRepair(false);
+                    }
+                  }}
+                  className="rounded-lg bg-amber-600 px-3 py-1 font-semibold text-white hover:bg-amber-500 disabled:opacity-50"
+                >
+                  {startingRepair ? "启动中..." : `一键后台修复 (${quality.repair_needed_count}只)`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTab("data")}
+                  className="rounded-lg border border-amber-700/80 px-2.5 py-1 text-amber-200 hover:bg-amber-900/40"
+                >
+                  查看体检详情
+                </button>
+              </div>
+            </div>
+          )}
+
         {tab === "screener" && (
           <ScreenerPage
             strategies={strategies}

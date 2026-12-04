@@ -114,6 +114,24 @@ async def sync_stop(container: AppContainer = Depends(get_container)) -> dict[st
     return container.sync_service.stop_sync().model_dump()
 
 
+@router.post("/api/sync/repair")
+async def sync_repair(
+    years: float = Query(default=3.0, ge=0.5, le=10.0),
+    container: AppContainer = Depends(get_container),
+) -> dict[str, Any]:
+    """校准本地复权断层并后台定向重拉异常及缺口股票 / Calibrate local adj_factor seams and run background targeted repair sync."""
+    try:
+        status = await container.sync_service.start_background_sync(
+            mode="repair",
+            years=years,
+        )
+        return status.model_dump()
+    except RuntimeError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @router.get("/api/sync/status")
 async def sync_status(container: AppContainer = Depends(get_container)) -> dict[str, Any]:
     """查询当前行情同步任务进度状态 / Get current stock data sync task status."""

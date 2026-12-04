@@ -234,7 +234,16 @@ class SyncStatus(BaseModel):
     """A 股行情同步任务实时状态 / Real-time A-share market data synchronization status."""
 
     running: bool = False
-    mode: Literal["idle", "seed", "snapshot", "symbols", "sample", "backfill", "progressive"] = "idle"
+    mode: Literal[
+        "idle",
+        "seed",
+        "snapshot",
+        "symbols",
+        "sample",
+        "backfill",
+        "progressive",
+        "repair",
+    ] = "idle"
     completed: int = 0
     total: int = 0
     current_symbol: str = ""

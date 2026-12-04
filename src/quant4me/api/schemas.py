@@ -18,7 +18,7 @@ from quant4me.pipelines.lab_service import SyncTaskItem
 class SyncStartRequest(BaseModel):
     """启动行情数据同步请求参数模型 / Request payload for starting a market data sync task."""
 
-    mode: Literal["symbols", "sample", "backfill", "progressive"] = "backfill"
+    mode: Literal["symbols", "sample", "backfill", "progressive", "repair"] = "backfill"
     symbols: list[str] = Field(default_factory=list)
     sample_size: int = Field(default=30, ge=1, le=500)
     years: float = Field(default=1.0, gt=0.0, le=10.0)

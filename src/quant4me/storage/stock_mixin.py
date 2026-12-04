@@ -16,7 +16,7 @@ import polars as pl
 
 from quant4me.core.indicators import with_kline_chart_indicators
 from quant4me.core.models import BOARD_LABELS, KlinePeriod, normalize_symbol
-from quant4me.core.resample import resample_stock_bars_df
+from quant4me.core.resample import resample_stock_bars_df, sanitize_bars_adj_factor
 from quant4me.storage.schemas import (
     BARS_SCHEMA,
     INDEX_BARS_SCHEMA,
@@ -106,10 +106,22 @@ class StockStorageMixin:
             merged = merged.unique(subset=["symbol", "trade_date"], keep="last").sort(
                 ["symbol", "trade_date"]
             )
+            touched_symbols = incoming.select("symbol").unique().to_series().to_list()
+            if touched_symbols:
+                # 仅对本次触及标的执行复权连续性缝合，避免跨源增量拼接产生虚假断层 / Sanitize adj_factor for touched symbols to align cross-source seams
+                touched_df = sanitize_bars_adj_factor(
+                    merged.filter(pl.col("symbol").is_in(touched_symbols))
+                )
+                untouched_df = merged.filter(~pl.col("symbol").is_in(touched_symbols))
+                merged = (
+                    pl.concat([untouched_df, touched_df], how="vertical")
+                    if not untouched_df.is_empty()
+                    else touched_df
+                ).sort(["symbol", "trade_date"])
+
             self._atomic_write_parquet(merged, self.bars_path)
 
             # 更新写入标的对应的同步状态表 / Update sync_state for incoming symbols
-            touched_symbols = incoming.select("symbol").unique().to_series().to_list()
             stats = (
                 merged.filter(pl.col("symbol").is_in(touched_symbols))
                 .group_by("symbol")

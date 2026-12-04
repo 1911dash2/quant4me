@@ -11,8 +11,10 @@ from quant4me.providers.base import DataProvider
 from quant4me.providers.eastmoney import EastmoneyProvider
 from quant4me.providers.sina import SinaProvider
 from quant4me.providers.tencent import TencentProvider
+from quant4me.providers.validator import verify_provider_bars_quality
 
-DEFAULT_BAR_PRIORITY: tuple[str, ...] = ("eastmoney", "sina", "tencent")
+DEFAULT_BAR_PRIORITY: tuple[str, ...] = ("eastmoney", "baostock")
+_BUILTIN_LIVE_PROVIDERS = {"eastmoney", "baostock", "sina", "tencent"}
 
 
 def _format_exc(exc: Exception) -> str:
@@ -129,6 +131,8 @@ class CompositeProvider(DataProvider):
                 df = await provider.fetch_daily_bars(symbol, start_date, end_date)
                 if df.is_empty():
                     continue
+                if provider.name in _BUILTIN_LIVE_PROVIDERS:
+                    verify_provider_bars_quality(df, symbol=symbol)
                 if long_range and df.height <= 5:
                     if best_fallback is None or df.height > best_fallback[0].height:
                         best_fallback = (df, provider.name)

@@ -3,14 +3,13 @@ storage:
 
 sync:
   default_years: 1
-  concurrency: 14
+  concurrency: 6
   chunk_size: 200
   auto_load_snapshot_on_startup: true
   snapshot_url: https://github.com/1911dash2/quant4me/releases/download/data-latest/quant4me-data-snapshot.tar.gz
   provider_priority:
     - eastmoney
-    - sina
-    - tencent
+    - baostock
 
 lab:
   lab_dir: lab_strategies

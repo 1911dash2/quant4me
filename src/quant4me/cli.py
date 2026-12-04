@@ -87,13 +87,16 @@ def main(argv: list[str] | None = None, project_root: Path | None = None) -> Non
         help="K线周期 (默认读取预设，缺省为 day)",
     )
 
-    p_check = sub.add_parser("check-data", help="审计本地行情数据质量并可选清理演示/残缺数据")
-    p_check.add_argument("--clean", action="store_true", help="清理模拟演示(seed)与截断残缺股票")
+    p_check = sub.add_parser("check-data", help="审计本地行情数据质量并可选清理或定向修复")
+    p_check.add_argument("--clean", action="store_true", help="清理模拟演示(seed)、截断残缺股票并原地校准复权因子")
+    p_check.add_argument("--repair", action="store_true", help="自动清理校准后对零换手/漏复权/缺口股票执行定向重拉修复")
+    p_check.add_argument("--years", type=float, default=3.0, help="定向修复回溯年数（默认 3 年）")
 
     p_snap = sub.add_parser("snapshot", help="打包导出或导入历史基线行情快照 (.tar.gz)")
     snap_sub = p_snap.add_subparsers(dest="snap_cmd", required=True)
     p_snap_exp = snap_sub.add_parser("export", help="将本地清洗后的真实股票清单与日线打包导出")
     p_snap_exp.add_argument("--output", type=str, default=None, help="自定义导出压缩包路径")
+    p_snap_exp.add_argument("--strict", action="store_true", help="开启严格质量门禁，存在复权断层或大面积零换手时拒绝导出")
     p_snap_imp = snap_sub.add_parser("import", help="从本地文件或 Release URL 导入历史基线快照")
     p_snap_imp.add_argument("--file", type=str, default=None, help="本地 .tar.gz 快照路径")
     p_snap_imp.add_argument("--url", type=str, default=None, help="远程快照包 URL")
@@ -254,17 +257,31 @@ def main(argv: list[str] | None = None, project_root: Path | None = None) -> Non
         return
 
     if args.command == "check-data":
-        if args.clean:
+        if args.clean or args.repair:
             cleaned = repo.clean_invalid_and_seed_data(
                 purge_seed=True, purge_truncated_max_bars=5
             )
-            print(f"已清理数据: {cleaned}")
+            print(f"已清理与校准数据: {cleaned}")
+        if args.repair:
+            svc = DataSyncService(
+                repo,
+                concurrency=settings.sync.concurrency,
+                chunk_size=settings.sync.chunk_size,
+                provider_priority=settings.sync.provider_priority,
+            )
+            st = asyncio.run(svc.sync_repair(years=args.years))
+            print(st.message)
         report = audit_repository_quality(repo)
         print(
             f"数据质量审计: clean={report['is_clean']} | 总标的={report['total_stocks']} "
             f"| 总K线={report['total_bars']} | 模拟演示={report['seed_stocks']} "
             f"| 残缺截断={report['truncated_count']} | OHLC异常={report['ohlc_anomalies']} "
-            f"| 涨跌幅偏差={report['pct_chg_anomalies']}"
+            f"| 涨跌幅偏差={report['pct_chg_anomalies']} "
+            f"| 虚假复权跳变={report['false_adj_jump_stocks']}只 "
+            f"| 除权漏复权={report['unadjusted_exdiv_stocks']}只 "
+            f"| 零换手={report['zero_turnover_stocks']}只 "
+            f"| 最新日({report['latest_trade_date']})覆盖={report['latest_coverage_pct']}% "
+            f"| 待修复={report['repair_needed_count']}只"
         )
         print(f"来源分布: {report['source_breakdown']}")
         return
@@ -272,7 +289,9 @@ def main(argv: list[str] | None = None, project_root: Path | None = None) -> Non
     if args.command == "snapshot":
         if args.snap_cmd == "export":
             out_path = Path(args.output) if args.output else None
-            info = export_snapshot_archive(repo, output_path=out_path)
+            info = export_snapshot_archive(
+                repo, output_path=out_path, strict_quality=bool(args.strict)
+            )
             print(
                 f"快照打包完成: {info['path']} | 体积={info['size_mb']} MB "
                 f"| 标的={info['synced_stocks']}只 | 日线={info['total_bars']}条 "

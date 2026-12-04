@@ -50,9 +50,9 @@ async def _get_json_with_retry(
     client: httpx.AsyncClient,
     url: str,
     params: dict[str, Any],
-    retries: int = 3,
+    retries: int = 4,
 ) -> dict[str, Any]:
-    """带重试与退避的异步 GET JSON 请求 / Perform async HTTP GET JSON request with retry backoff."""
+    """带重试与指数退避的异步 GET JSON 请求 / Perform async HTTP GET JSON request with exponential retry backoff."""
     last_exc: Exception | None = None
     for attempt in range(retries):
         try:
@@ -64,7 +64,7 @@ async def _get_json_with_retry(
             last_exc = exc
             if attempt >= retries - 1:
                 raise
-            await asyncio.sleep(0.25 * (attempt + 1))
+            await asyncio.sleep(0.35 * (2**attempt))
     assert last_exc is not None
     raise last_exc
 
@@ -153,45 +153,39 @@ class EastmoneyProvider(DataProvider):
         start_date: dt.date,
         end_date: dt.date,
     ) -> pl.DataFrame:
-        """拉取个股不复权与后复权日线行情并计算复权因子 / Fetch raw and HFQ daily bars for a symbol and compute adj_factor."""
+        """拉取个股不复权日线行情并基于除权前收价计算标准等比复权因子 / Fetch raw daily bars and compute geometric adj_factor from official ex-dividend pre_close."""
         norm = normalize_symbol(symbol)
         secid = to_eastmoney_secid(norm)
         url = "https://push2his.eastmoney.com/api/qt/stock/kline/get"
+        # 提前多拉取 10 天以保证窗口首日可比对前收除权 / Query 10 days earlier so the first bar in range can detect ex-dividend gaps
+        query_start = start_date - dt.timedelta(days=10)
         base_params = {
             "secid": secid,
             "ut": "fa5fd1943c7b386f172d6893dbfba10b",
             "fields1": "f1,f2,f3,f4,f5,f6",
             "fields2": "f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61",
             "klt": "101",
-            "beg": start_date.strftime("%Y%m%d"),
+            "beg": query_start.strftime("%Y%m%d"),
             "end": end_date.strftime("%Y%m%d"),
             "smplmt": "10000",
             "lmt": "10000",
+            "fqt": "0",
         }
         async with create_ipv4_client(headers=_HEADERS, timeout=self.timeout) as client:
-            raw_payload = await _get_json_with_retry(
-                client, url, {**base_params, "fqt": "0"}, retries=3
-            )
-            klines = (raw_payload.get("data") or {}).get("klines") or []
-
-            hfq_map: dict[str, float] = {}
-            if klines:
-                try:
-                    hfq_payload = await _get_json_with_retry(
-                        client, url, {**base_params, "fqt": "2"}, retries=2
-                    )
-                    for line in (hfq_payload.get("data") or {}).get("klines") or []:
-                        parts = str(line).split(",")
-                        if len(parts) >= 3:
-                            hfq_map[parts[0]] = float(parts[2])
-                except Exception:
-                    hfq_map = {}
+            raw_payload = await _get_json_with_retry(client, url, base_params, retries=4)
+            data_node = raw_payload.get("data")
+            if data_node is None:
+                if (end_date - start_date).days > 15:
+                    raise RuntimeError(f"Eastmoney throttled empty data payload for {norm}")
+                return pl.DataFrame()
+            klines = data_node.get("klines") or []
 
         if not klines:
             return pl.DataFrame()
 
         parsed: list[dict[str, Any]] = []
-        prev_close: float | None = None
+        prev_active_close: float | None = None
+        cur_af = 1.0
         for line in klines:
             parts = str(line).split(",")
             if len(parts) < 11:
@@ -210,9 +204,22 @@ class EastmoneyProvider(DataProvider):
 
             pre_c = round(c - chg, 2)
             if pre_c <= 0:
-                pre_c = prev_close if prev_close is not None else o
-            hfq_c = hfq_map.get(d_str)
-            adj_factor = round(hfq_c / c, 6) if (hfq_c and c > 0) else 1.0
+                pre_c = prev_active_close if prev_active_close is not None else o
+
+            is_susp = vol <= 0
+            if not is_susp:
+                if (
+                    prev_active_close is not None
+                    and prev_active_close > 0
+                    and pre_c > 0
+                    and abs(pre_c - prev_active_close) >= 0.01
+                    and abs(prev_active_close / pre_c - 1.0) >= 0.002
+                ):
+                    cur_af = round(cur_af * (prev_active_close / pre_c), 6)
+                prev_active_close = c
+
+            if td < start_date or td > end_date:
+                continue
 
             parsed.append(
                 {
@@ -227,9 +234,8 @@ class EastmoneyProvider(DataProvider):
                     "volume": vol,
                     "amount": amount,
                     "turnover": turnover,
-                    "adj_factor": adj_factor,
-                    "is_suspended": vol <= 0,
+                    "adj_factor": cur_af,
+                    "is_suspended": is_susp,
                 }
             )
-            prev_close = c
         return validate_bars_df(pl.DataFrame(parsed)) if parsed else pl.DataFrame()
