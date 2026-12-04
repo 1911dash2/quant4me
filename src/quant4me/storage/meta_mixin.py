@@ -25,6 +25,7 @@ class MetaStorageMixin:
         self,
         purge_seed: bool = True,
         purge_truncated_max_bars: int = 5,
+        max_eod_date: dt.date | None = None,
     ) -> dict[str, int]:
         """从 Parquet 与 DuckDB 中清理模拟演示数据及截断残缺标的 / Remove synthetic seed stocks and truncated/incomplete symbols from Parquet & DuckDB."""
         with self._lock:
@@ -107,6 +108,11 @@ class MetaStorageMixin:
                         con.execute("DELETE FROM index_sync_state WHERE source = 'seed'")
 
             repaired = self.repair_local_adj_factors()
+            intraday_purged = (
+                self.purge_intraday_unclosed_bars(max_eod_date)
+                if max_eod_date is not None
+                else {"removed_intraday_bars": 0, "updated_intraday_symbols": 0}
+            )
 
             return {
                 "removed_seed_symbols": len(seed_remove),
@@ -114,6 +120,68 @@ class MetaStorageMixin:
                 "removed_bars": int(removed_bars),
                 "removed_seed_commodity_bars": int(removed_seed_commodity_bars),
                 **repaired,
+                **intraday_purged,
+            }
+
+    def purge_intraday_unclosed_bars(self, max_eod_date: dt.date) -> dict[str, int]:
+        """剔除晚于已收盘截止日 `max_eod_date` 的未收盘盘中半截日线并回退同步水位线 / Purge unclosed intraday bars after `max_eod_date` and rollback sync_state."""
+        with self._lock:
+            if not self.bars_path.exists():
+                return {"removed_intraday_bars": 0, "updated_intraday_symbols": 0}
+            existing = pl.read_parquet(self.bars_path)
+            if existing.is_empty():
+                return {"removed_intraday_bars": 0, "updated_intraday_symbols": 0}
+            bad_df = existing.filter(pl.col("trade_date") > pl.lit(max_eod_date))
+            if bad_df.is_empty():
+                return {"removed_intraday_bars": 0, "updated_intraday_symbols": 0}
+
+            touched_syms = bad_df["symbol"].unique().to_list()
+            kept = existing.filter(pl.col("trade_date") <= pl.lit(max_eod_date))
+            self._atomic_write_parquet(kept, self.bars_path)
+
+            state_map = self.get_sync_state_map()
+            stats = (
+                kept.filter(pl.col("symbol").is_in(touched_syms))
+                .group_by("symbol")
+                .agg(
+                    pl.col("trade_date").min().alias("min_date"),
+                    pl.col("trade_date").max().alias("max_date"),
+                    pl.len().cast(pl.Int32).alias("bar_count"),
+                )
+            )
+            now_iso = dt.datetime.now().isoformat(timespec="seconds")
+            kept_syms = set(stats["symbol"].to_list()) if not stats.is_empty() else set()
+            deleted_syms = [s for s in touched_syms if s not in kept_syms]
+            rows = [
+                (
+                    r["symbol"],
+                    r["min_date"],
+                    r["max_date"],
+                    int(r["bar_count"]),
+                    str((state_map.get(r["symbol"]) or {}).get("source") or "local"),
+                    now_iso,
+                )
+                for r in stats.iter_rows(named=True)
+            ]
+            with duckdb.connect(str(self.duckdb_path)) as con:
+                if rows:
+                    con.executemany(
+                        """
+                        INSERT OR REPLACE INTO sync_state
+                        (symbol, min_date, max_date, bar_count, source, updated_at)
+                        VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        rows,
+                    )
+                if deleted_syms:
+                    placeholders = ",".join("?" for _ in deleted_syms)
+                    con.execute(
+                        f"DELETE FROM sync_state WHERE symbol IN ({placeholders})",
+                        deleted_syms,
+                    )
+            return {
+                "removed_intraday_bars": int(bad_df.height),
+                "updated_intraday_symbols": len(touched_syms),
             }
 
     def repair_local_adj_factors(self) -> dict[str, int]:

@@ -25,7 +25,7 @@ from quant4me.pipelines.commodity_service import CommodityService
 from quant4me.pipelines.exporter import export_csv, export_tdx_txt
 from quant4me.pipelines.screen_service import ScreeningService
 from quant4me.pipelines.snapshot_service import export_snapshot_archive
-from quant4me.pipelines.sync_service import DataSyncService
+from quant4me.pipelines.sync_service import DataSyncService, effective_eod_date
 from quant4me.providers.validator import audit_repository_quality
 from quant4me.storage.repository import MarketRepository
 from quant4me.strategies.registry import ensure_builtin_presets, load_preset, refresh_strategies
@@ -259,7 +259,9 @@ def main(argv: list[str] | None = None, project_root: Path | None = None) -> Non
     if args.command == "check-data":
         if args.clean or args.repair:
             cleaned = repo.clean_invalid_and_seed_data(
-                purge_seed=True, purge_truncated_max_bars=5
+                purge_seed=True,
+                purge_truncated_max_bars=5,
+                max_eod_date=effective_eod_date(),
             )
             print(f"已清理与校准数据: {cleaned}")
         if args.repair:

@@ -6,6 +6,7 @@
 
 ## 2026-12-04
 
+- **盘中未收盘日线门禁（`15:05` EOD 约束）**：新增 `effective_eod_date`（北京时间工作日 `15:05` 前默认回退至上一已收盘交易日），在 `resolve_sync_window`、在线同步入库前及 `check-data --clean` / `/api/storage/clean` 拦截或清理未收盘半截 K 线并回退 `sync_state.max_date`，防止盘中拉数锁死收盘后增量补齐。
 - **四层行情数据质量保障体系与定向修复**：
   1. 重构 `EastmoneyProvider`（单次 `fqt=0` 标准等比复权校准 + 软限流空包拦截）、`BaoStockProvider`（全局长连接复用），将默认数据源收敛为 `eastmoney -> baostock`（并发 `6`）并在 `CompositeProvider` 增加活跃日零换手与涨跌幅一致性强拦截。
   2. 新增 `sanitize_bars_adj_factor`（消除无除权跨源跳变与算术复权漂移，接入 `upsert_daily_bars` 增量缝合、`resample.py` 前复权看盘与 `FactorEngine`）。

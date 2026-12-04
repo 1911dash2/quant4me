@@ -492,3 +492,63 @@ def test_six_dim_audit_and_targeted_repair_sync_end_to_end(tmp_path):
     assert q_after["is_clean"] is True
     assert q_after["zero_turnover_stocks"] == 0
     assert q_after["repair_needed_count"] == 0
+
+
+def test_effective_eod_date_and_intraday_purge(tmp_path):
+    """测试 15:05 收盘门禁及未收盘盘中半截数据清理与水位线回退 / Test 15:05 EOD cutoff date logic and intraday unclosed bar purging with sync_state rollback."""
+    from zoneinfo import ZoneInfo
+    from quant4me.pipelines.sync_service import effective_eod_date
+
+    bj = ZoneInfo("Asia/Shanghai")
+    # 周五 11:09（盘中未收盘）-> 回退至周四 / Friday 11:09 -> Thursday
+    assert effective_eod_date(dt.datetime(2026, 12, 4, 11, 9, tzinfo=bj)) == dt.date(2026, 12, 3)
+    # 周五 15:05（已收盘）-> 允许周五 / Friday 15:05 -> Friday
+    assert effective_eod_date(dt.datetime(2026, 12, 4, 15, 5, tzinfo=bj)) == dt.date(2026, 12, 4)
+    # 周一 10:00 -> 回退至上周五 / Monday 10:00 -> previous Friday
+    assert effective_eod_date(dt.datetime(2026, 12, 7, 10, 0, tzinfo=bj)) == dt.date(2026, 12, 4)
+    # 周六 12:00 -> 回退至周五 / Saturday 12:00 -> Friday
+    assert effective_eod_date(dt.datetime(2026, 12, 5, 12, 0, tzinfo=bj)) == dt.date(2026, 12, 4)
+
+    repo = MarketRepository(tmp_path / "data")
+    repo.upsert_daily_bars(
+        pl.DataFrame(
+            [
+                {
+                    "symbol": "002092.SZ",
+                    "trade_date": dt.date(2026, 12, 3),
+                    "open": 3.66,
+                    "high": 3.70,
+                    "low": 3.64,
+                    "close": 3.69,
+                    "pre_close": 3.63,
+                    "pct_chg": 1.65,
+                    "volume": 129759.0,
+                    "amount": 47800000.0,
+                    "turnover": 1.5,
+                    "adj_factor": 1.0,
+                    "is_suspended": False,
+                },
+                {
+                    "symbol": "002092.SZ",
+                    "trade_date": dt.date(2026, 12, 4),
+                    "open": 3.69,
+                    "high": 3.71,
+                    "low": 3.68,
+                    "close": 3.70,
+                    "pre_close": 3.69,
+                    "pct_chg": 0.27,
+                    "volume": 40000.0,
+                    "amount": 14800000.0,
+                    "turnover": 0.4,
+                    "adj_factor": 1.0,
+                    "is_suspended": False,
+                },
+            ]
+        ),
+        source="eastmoney",
+    )
+    assert repo.get_sync_state_map()["002092.SZ"]["max_date"] == "2026-12-04"
+    purged = repo.purge_intraday_unclosed_bars(dt.date(2026, 12, 3))
+    assert purged["removed_intraday_bars"] == 1
+    assert repo.get_sync_state_map()["002092.SZ"]["max_date"] == "2026-12-03"
+    assert repo.load_bars(symbols=["002092.SZ"]).height == 1

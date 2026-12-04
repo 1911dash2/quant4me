@@ -11,6 +11,7 @@ import asyncio
 import datetime as dt
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import polars as pl
 
@@ -52,14 +53,33 @@ def _parse_optional_date(val: str | dt.date | None) -> dt.date | None:
         return None
 
 
+_SHANGHAI_TZ = ZoneInfo("Asia/Shanghai")
+_EOD_CUTOFF_TIME = dt.time(15, 5)
+
+
+def effective_eod_date(now_dt: dt.datetime | None = None) -> dt.date:
+    """计算当前允许入库的最新已收盘交易日（北京时间 15:05 前回退至上一工作日） / Resolve latest closed EOD trade date (rolls back before 15:05 Asia/Shanghai)."""
+    if now_dt is None:
+        now_bj = dt.datetime.now(_SHANGHAI_TZ)
+    elif now_dt.tzinfo is None:
+        now_bj = now_dt.replace(tzinfo=_SHANGHAI_TZ)
+    else:
+        now_bj = now_dt.astimezone(_SHANGHAI_TZ)
+
+    candidate = now_bj.date()
+    if candidate.weekday() < 5 and now_bj.time() < _EOD_CUTOFF_TIME:
+        candidate -= dt.timedelta(days=1)
+    return _roll_backward_weekday(candidate)
+
+
 def resolve_sync_window(
     years: float = 1.0,
     start_date: str | dt.date | None = None,
     end_date: str | dt.date | None = None,
     reference_today: dt.date | None = None,
 ) -> tuple[dt.date, dt.date]:
-    """解析 [start_date, end_date] 同步日期窗口，默认回溯最近 1 年 / Resolve [start_date, end_date] sync window, defaulting to recent 1 year."""
-    end_dt = _parse_optional_date(end_date) or reference_today or dt.date.today()
+    """解析 [start_date, end_date] 同步日期窗口，默认回溯最近 1 年且截止至已收盘日 / Resolve [start_date, end_date] sync window, defaulting to recent 1 year ending at closed EOD."""
+    end_dt = _parse_optional_date(end_date) or reference_today or effective_eod_date()
     start_dt = _parse_optional_date(start_date)
     if start_dt is None:
         start_dt = end_dt - dt.timedelta(days=max(1, round(365 * years)))
@@ -720,7 +740,12 @@ class DataSyncService:
 
             if frames:
                 merged = pl.concat(frames, how="vertical")
-                self.repo.upsert_daily_bars(merged, source=source_by_symbol)
+                if getattr(self.provider, "name", "") == "composite":
+                    # 真实在线同步严格拦截未到 15:05 收盘时间的当日盘中半截 K 线 / Drop unclosed intraday bars from live composite providers before 15:05 CST
+                    max_eod = effective_eod_date()
+                    merged = merged.filter(pl.col("trade_date") <= pl.lit(max_eod))
+                if not merged.is_empty():
+                    self.repo.upsert_daily_bars(merged, source=source_by_symbol)
 
             self.status.message = f"同步中：已完成 {completed_count}/{total} 只标的..."
 

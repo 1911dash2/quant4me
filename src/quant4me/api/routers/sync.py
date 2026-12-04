@@ -13,6 +13,7 @@ from quant4me.api.deps import AppContainer, get_container
 from quant4me.api.schemas import BackfillRequest, SnapshotImportRequest, SyncStartRequest
 from quant4me.config import resolve_snapshot_url, should_auto_load_snapshot
 from quant4me.pipelines.snapshot_service import export_snapshot_archive
+from quant4me.pipelines.sync_service import effective_eod_date
 from quant4me.providers.validator import audit_repository_quality
 
 router = APIRouter(tags=["sync"])
@@ -40,7 +41,9 @@ async def storage_quality(container: AppContainer = Depends(get_container)) -> d
 async def storage_clean(container: AppContainer = Depends(get_container)) -> dict[str, Any]:
     """清理演示数据与异常截断数据并返回最新质量报告 / Clean seed and invalid truncated bars and return updated quality audit."""
     cleaned = container.repo.clean_invalid_and_seed_data(
-        purge_seed=True, purge_truncated_max_bars=5
+        purge_seed=True,
+        purge_truncated_max_bars=5,
+        max_eod_date=effective_eod_date(),
     )
     return {"cleaned": cleaned, "quality": audit_repository_quality(container.repo)}
 
