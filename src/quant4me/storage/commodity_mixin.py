@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import threading
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import duckdb
 import polars as pl
@@ -28,6 +29,17 @@ from quant4me.storage.schemas import COMMODITIES_SCHEMA, COMMODITY_BARS_SCHEMA
 
 class CommodityStorageMixin:
     """大宗商品与化工品数据仓库 Mixin / Storage mixin for commodities, spread recipes, and stock linkages."""
+
+    if TYPE_CHECKING:
+        # 静态类型检查占位声明，运行期由 StorageBase 提供 / Static type stubs provided by StorageBase at runtime
+        _lock: threading.RLock
+        data_dir: Path
+        commodities_path: Path
+        commodity_bars_path: Path
+        duckdb_path: Path
+
+        @staticmethod
+        def _atomic_write_parquet(df: pl.DataFrame, target: Path) -> None: ...
 
     def _resolve_commodity_config_path(self, config_path: Path | None = None) -> Path | None:
         """定位内置商品与价差配方 YAML 配置文件路径 / Resolve path to the commodities.yaml configuration file."""

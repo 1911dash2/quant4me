@@ -4,6 +4,10 @@
 
 ---
 
+## 2026-12-07
+
+- **存储 Mixin 静态类型占位声明**：为 `StockStorageMixin`、`CommodityStorageMixin` 与 `MetaStorageMixin` 补充 `if TYPE_CHECKING:` 宿主属性与跨 Mixin 方法存根，消除静态类型检查与 IDE 未解析引用告警。
+
 ## 2026-12-04
 
 - **盘中未收盘日线门禁（`15:05` EOD 约束）**：新增 `effective_eod_date`（北京时间工作日 `15:05` 前默认回退至上一已收盘交易日），在 `resolve_sync_window`、在线同步入库前及 `check-data --clean` / `/api/storage/clean` 拦截或清理未收盘半截 K 线并回退 `sync_state.max_date`，防止盘中拉数锁死收盘后增量补齐。

@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import datetime as dt
 import math
-from typing import Any
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import duckdb
 import polars as pl
@@ -27,6 +29,18 @@ from quant4me.storage.schemas import (
 
 class StockStorageMixin:
     """股票、估值与市场指数领域的 Parquet + DuckDB 存储 Mixin / Storage mixin for stocks, valuation bars, and index bars."""
+
+    if TYPE_CHECKING:
+        # 静态类型检查占位声明，运行期由 StorageBase 提供 / Static type stubs provided by StorageBase at runtime
+        _lock: threading.RLock
+        stocks_path: Path
+        bars_path: Path
+        valuation_path: Path
+        index_bars_path: Path
+        duckdb_path: Path
+
+        @staticmethod
+        def _atomic_write_parquet(df: pl.DataFrame, target: Path) -> None: ...
 
     @staticmethod
     def _cast_stocks_df(df: pl.DataFrame) -> pl.DataFrame:

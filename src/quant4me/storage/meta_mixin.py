@@ -9,17 +9,67 @@ from __future__ import annotations
 
 import datetime as dt
 import json
-from typing import Any
+import threading
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import duckdb
 import polars as pl
 
-from quant4me.core.models import StrategyContext
+from quant4me.core.models import SpreadRecipe, StrategyContext
 from quant4me.core.resample import sanitize_bars_adj_factor
 
 
 class MetaStorageMixin:
     """元数据、同步状态、调参预设与跨表运维 Mixin / Storage mixin for sync metadata, presets, history, cleanup, snapshots, and context building."""
+
+    if TYPE_CHECKING:
+        # 静态类型检查占位声明，运行期由 StorageBase 及兄弟 Mixin 提供 / Static type stubs provided by StorageBase & sibling mixins at runtime
+        _lock: threading.RLock
+        stocks_path: Path
+        bars_path: Path
+        valuation_path: Path
+        index_bars_path: Path
+        commodities_path: Path
+        commodity_bars_path: Path
+        duckdb_path: Path
+
+        @staticmethod
+        def _atomic_write_parquet(df: pl.DataFrame, target: Path) -> None: ...
+        @staticmethod
+        def _cast_stocks_df(df: pl.DataFrame) -> pl.DataFrame: ...
+        @staticmethod
+        def _cast_bars_df(df: pl.DataFrame) -> pl.DataFrame: ...
+        @staticmethod
+        def _cast_commodities_df(df: pl.DataFrame) -> pl.DataFrame: ...
+        @staticmethod
+        def _cast_commodity_bars_df(df: pl.DataFrame) -> pl.DataFrame: ...
+        def _rebuild_commodity_sync_state(
+            self, df: pl.DataFrame, source_map: dict[str, str] | None = None
+        ) -> None: ...
+        def ensure_commodity_baseline(self, config_path: Path | None = None) -> None: ...
+        def load_stocks(self) -> pl.DataFrame: ...
+        def load_valuation_bars(
+            self,
+            start_date: str | dt.date | None = None,
+            end_date: str | dt.date | None = None,
+            symbols: list[str] | None = None,
+        ) -> pl.DataFrame: ...
+        def load_index_bars(
+            self,
+            symbol: str | None = None,
+            start_date: str | dt.date | None = None,
+            end_date: str | dt.date | None = None,
+        ) -> pl.DataFrame: ...
+        def load_commodities(self) -> pl.DataFrame: ...
+        def load_commodity_bars(
+            self,
+            start_date: str | dt.date | None = None,
+            end_date: str | dt.date | None = None,
+            symbols: list[str] | None = None,
+        ) -> pl.DataFrame: ...
+        def load_commodity_stock_map_df(self) -> pl.DataFrame: ...
+        def list_spread_recipes(self) -> list[SpreadRecipe]: ...
 
     def clean_invalid_and_seed_data(
         self,
